@@ -9,6 +9,11 @@ Endpoints
 POST /api/run              – Run a single batch simulation
 POST /api/sweep            – Parameter sweep over one variable
 POST /api/compare          – Run multiple named scenarios and compare
+POST /api/reservoir/run    – Run coupled 3D reservoir transport and biology
+POST /api/microbial-transport/run – Simulate 3D inoculum transport and biological sweep
+POST /api/geoscience/ingest – Import LAS, SEG-Y, surfaces, GRDECL, and history
+POST /api/geophysics/invert – Bootstrap seismic-attribute property volumes
+POST /api/geology/characterize – Generate property and suitability ensembles
 GET  /api/defaults         – Return default KineticParameters + ReservoirConditions
 POST /api/upload-conditions– Parse an uploaded field-data file → ReservoirConditions
 POST /api/geo/parse        – Parse an uploaded geo/well-log file → depth profiles
@@ -23,7 +28,7 @@ import os
 import re as _re_module
 import traceback
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -42,6 +47,11 @@ from n2bio.kinetics.parameters import KineticParameters, ReservoirConditions
 from n2bio.simulation.state import BiologicalState
 from n2bio.simulation.solver import N2BioBatchSolver
 from n2bio.simulation.lifecycle import LifecyclePhase
+from n2bio.simulation.reservoir_3d import simulate_reservoir_3d
+from n2bio.simulation.compositional_3d import simulate_compositional_reservoir_3d
+from n2bio.components import HYDROCARBON_COMPONENT_NAMES
+from n2bio.thermophysics.three_phase import COMPOSITIONAL_COMPONENT_NAMES
+from n2bio.transport.microbial import simulate_microbial_transport_3d
 
 # ---------------------------------------------------------------------------
 app = FastAPI(title="N2Bio GUI API", version="1.0.0")
@@ -120,6 +130,104 @@ class SweepRequest(BaseModel):
 
 class CompareRequest(BaseModel):
     scenarios: List[RunRequest]
+
+
+class MicrobialTransportRequest(BaseModel):
+    nx: int = Field(default=20, ge=2, le=100)
+    ny: int = Field(default=10, ge=2, le=100)
+    nz: int = Field(default=6, ge=2, le=100)
+    length_x_m: float = Field(default=1000.0, gt=0.0)
+    length_y_m: float = Field(default=500.0, gt=0.0)
+    length_z_m: float = Field(default=60.0, gt=0.0)
+    porosity: float = Field(default=0.15, gt=0.0, le=1.0)
+    water_saturation: float = Field(default=0.8, gt=0.0, le=1.0)
+    duration_h: float = Field(default=720.0, gt=0.0, le=8760.0)
+    dt_h: float = Field(default=6.0, gt=0.0)
+    darcy_velocity_x_m_per_h: float = Field(default=0.05, ge=0.0)
+    darcy_velocity_y_m_per_h: float = Field(default=0.0, ge=0.0)
+    darcy_velocity_z_m_per_h: float = Field(default=0.0, ge=0.0)
+    inoculum_concentration_g_L: float = Field(default=0.005, ge=0.0)
+    injection_duration_h: float = Field(default=72.0, ge=0.0)
+    attachment_rate_h: float = Field(default=0.01, ge=0.0)
+    detachment_rate_h: float = Field(default=0.001, ge=0.0)
+    growth_rate_h: float = Field(default=0.0, ge=0.0)
+    decay_rate_h: float = Field(default=0.005, ge=0.0)
+    dispersion_m2_per_h: float = Field(default=0.01, ge=0.0)
+    biomass_threshold_g_L: float = Field(default=0.001, ge=0.0)
+    n_snapshots: int = Field(default=8, ge=2, le=50)
+    injection_mode: Literal["continuous", "wag"] = "continuous"
+    wag_cycle_h: float = Field(default=48.0, gt=0.0)
+    wag_water_fraction: float = Field(default=0.5, gt=0.0, le=1.0)
+    foam_mobility_reduction_factor: float = Field(default=1.0, ge=1.0)
+
+
+class Reservoir3DRequest(BaseModel):
+    params: KineticParamsIn = Field(default_factory=KineticParamsIn)
+    conditions: ReservoirCondIn = Field(default_factory=ReservoirCondIn)
+    initial: InitialStateIn = Field(default_factory=InitialStateIn)
+    nx: int = Field(default=20, ge=2, le=100)
+    ny: int = Field(default=10, ge=2, le=100)
+    nz: int = Field(default=6, ge=2, le=100)
+    length_x_m: float = Field(default=1000.0, gt=0.0)
+    length_y_m: float = Field(default=500.0, gt=0.0)
+    length_z_m: float = Field(default=60.0, gt=0.0)
+    water_saturation: float = Field(default=0.8, gt=0.0, lt=1.0)
+    gas_saturation: float = Field(default=0.05, ge=0.0, lt=1.0)
+    injection_gas_fraction: float = Field(default=0.2, ge=0.0, le=1.0)
+    darcy_velocity_x_m_per_h: float = Field(default=0.05, ge=0.0)
+    darcy_velocity_y_m_per_h: float = Field(default=0.0, ge=0.0)
+    darcy_velocity_z_m_per_h: float = Field(default=0.0, ge=0.0)
+    injection_P_N2_bar: float = Field(default=100.0, ge=0.0)
+    duration_h: float = Field(default=720.0, gt=0.0, le=8760.0)
+    dt_h: float = Field(default=6.0, gt=0.0)
+    dispersion_m2_per_h: float = Field(default=0.01, ge=0.0)
+    n_snapshots: int = Field(default=7, ge=2, le=20)
+
+
+class Compositional3DRequest(BaseModel):
+    nx: int = Field(default=2, ge=2, le=4)
+    ny: int = Field(default=2, ge=2, le=4)
+    nz: int = Field(default=2, ge=2, le=4)
+    length_x_m: float = Field(default=100.0, gt=0.0)
+    length_y_m: float = Field(default=100.0, gt=0.0)
+    length_z_m: float = Field(default=20.0, gt=0.0)
+    porosity: float = Field(default=0.15, gt=0.0, le=1.0)
+    permeability_mD: float = Field(default=50.0, gt=0.0)
+    porosity_volume: Optional[List[List[List[float]]]] = None
+    permeability_volume_mD: Optional[List[List[List[float]]]] = None
+    initial_pressure_bar: float = Field(default=150.0, gt=0.0)
+    temperature_C: float = Field(default=85.0, gt=-273.15)
+    salinity_mol_L: float = Field(default=0.5, ge=0.0)
+    duration_h: float = Field(default=24.0, gt=0.0, le=8760.0)
+    dt_h: float = Field(default=1.0, gt=0.0)
+    component_moles: Dict[str, List[List[List[float]]]]
+    water_volume_l: List[List[List[float]]]
+    component_well_rates_mol_h: Dict[str, List[List[List[float]]]] = Field(
+        default_factory=dict
+    )
+    water_well_rates_l_h: Optional[List[List[List[float]]]] = None
+    max_timestep_retries: int = Field(default=8, ge=0, le=12)
+    n_snapshots: int = Field(default=2, ge=2, le=20)
+
+
+class SeismicInversionRequest(BaseModel):
+    seismic_attribute: List[List[List[float]]]
+    well_ties: List[Dict[str, Any]]
+    n_realizations: int = Field(default=50, ge=2, le=100)
+    random_seed: Optional[int] = None
+    thresholds: Dict[str, float] = Field(default_factory=dict)
+    correlation_length_cells: float = Field(default=1.0, ge=0.0, le=20.0)
+
+
+class GeologicalCharacterizationRequest(BaseModel):
+    mean_properties: Dict[str, Any]
+    uncertainty: Dict[str, Any] = Field(default_factory=dict)
+    n_realizations: int = Field(default=20, ge=2, le=50)
+    random_seed: Optional[int] = None
+    suitability_criteria: Dict[str, List[float]]
+    fracture_indicator: str = "fracture_probability"
+    fracture_threshold: float = 0.5
+    correlation_length_cells: float = Field(default=1.0, ge=0.0, le=20.0)
 
 
 # ---------------------------------------------------------------------------
@@ -357,6 +465,184 @@ def compare_scenarios(req: CompareRequest):
         except Exception as e:
             results.append({"label": scenario.label, "error": str(e)})
     return {"scenarios": results}
+
+
+@app.post("/api/microbial-transport/run")
+def run_microbial_transport(req: MicrobialTransportRequest):
+    if req.nx * req.ny * req.nz > 20_000:
+        raise HTTPException(
+            status_code=422,
+            detail="The 3D structured grid cannot exceed 20,000 cells.",
+        )
+    try:
+        return simulate_microbial_transport_3d(
+            nx=req.nx,
+            ny=req.ny,
+            nz=req.nz,
+            length_x_m=req.length_x_m,
+            length_y_m=req.length_y_m,
+            length_z_m=req.length_z_m,
+            porosity=req.porosity,
+            water_saturation=req.water_saturation,
+            inoculum_concentration_g_L=req.inoculum_concentration_g_L,
+            injection_duration_h=req.injection_duration_h,
+            duration_h=req.duration_h,
+            dt_h=req.dt_h,
+            darcy_velocity_x_m_per_h=req.darcy_velocity_x_m_per_h,
+            darcy_velocity_y_m_per_h=req.darcy_velocity_y_m_per_h,
+            darcy_velocity_z_m_per_h=req.darcy_velocity_z_m_per_h,
+            attachment_rate_h=req.attachment_rate_h,
+            detachment_rate_h=req.detachment_rate_h,
+            growth_rate_h=req.growth_rate_h,
+            decay_rate_h=req.decay_rate_h,
+            dispersion_m2_per_h=req.dispersion_m2_per_h,
+            biomass_threshold_g_L=req.biomass_threshold_g_L,
+            n_snapshots=req.n_snapshots,
+            injection_mode=req.injection_mode,
+            wag_cycle_h=req.wag_cycle_h,
+            wag_water_fraction=req.wag_water_fraction,
+            foam_mobility_reduction_factor=req.foam_mobility_reduction_factor,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/reservoir/run")
+def run_reservoir_3d(req: Reservoir3DRequest):
+    if req.nx * req.ny * req.nz > 20_000:
+        raise HTTPException(
+            status_code=422,
+            detail="The 3D reservoir grid cannot exceed 20,000 cells.",
+        )
+    try:
+        params = _build_kinetic_params(req.params)
+        conditions = _build_reservoir_cond(req.conditions)
+        initial = _build_initial_state(req.initial, conditions)
+        return simulate_reservoir_3d(
+            params,
+            conditions,
+            initial,
+            nx=req.nx,
+            ny=req.ny,
+            nz=req.nz,
+            length_x_m=req.length_x_m,
+            length_y_m=req.length_y_m,
+            length_z_m=req.length_z_m,
+            darcy_velocity_x_m_per_h=req.darcy_velocity_x_m_per_h,
+            darcy_velocity_y_m_per_h=req.darcy_velocity_y_m_per_h,
+            darcy_velocity_z_m_per_h=req.darcy_velocity_z_m_per_h,
+            water_saturation=req.water_saturation,
+            gas_saturation=req.gas_saturation,
+            injection_gas_fraction=req.injection_gas_fraction,
+            injection_P_N2_bar=req.injection_P_N2_bar,
+            duration_h=req.duration_h,
+            dt_h=req.dt_h,
+            dispersion_m2_per_h=req.dispersion_m2_per_h,
+            n_snapshots=req.n_snapshots,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/compositional/run")
+def run_compositional_3d(req: Compositional3DRequest):
+    if req.nx * req.ny * req.nz > 64:
+        raise HTTPException(
+            status_code=422,
+            detail="The fully implicit compositional solver is limited to 64 cells.",
+        )
+    expected_shape = (req.nz, req.ny, req.nx)
+    unknown = (
+        set(req.component_moles)
+        | set(req.component_well_rates_mol_h)
+    ) - set(COMPOSITIONAL_COMPONENT_NAMES)
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown molecular components: {', '.join(sorted(unknown))}.",
+        )
+    missing_hydrocarbons = set(HYDROCARBON_COMPONENT_NAMES) - set(
+        req.component_moles
+    )
+    if missing_hydrocarbons:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Provide an explicit [z][y][x] inventory for every molecular "
+                "hydrocarbon, using zero arrays for absent species. Missing: "
+                f"{', '.join(name for name in HYDROCARBON_COMPONENT_NAMES if name in missing_hydrocarbons)}."
+            ),
+        )
+
+    def component_grid(values: Dict[str, List[List[List[float]]]]) -> np.ndarray:
+        arrays = {
+            name: np.asarray(grid, dtype=float)
+            for name, grid in values.items()
+        }
+        if any(array.shape != expected_shape for array in arrays.values()):
+            raise ValueError(
+                f"Every component array must have shape {expected_shape}."
+            )
+        return np.stack([
+            arrays.get(name, np.zeros(expected_shape))
+            for name in COMPOSITIONAL_COMPONENT_NAMES
+        ])
+
+    try:
+        water_volume_l = np.asarray(req.water_volume_l, dtype=float)
+        if water_volume_l.shape != expected_shape:
+            raise ValueError(
+                f"Water volume array must have shape {expected_shape}."
+            )
+        component_rates = component_grid(req.component_well_rates_mol_h)
+        water_rates = (
+            None
+            if req.water_well_rates_l_h is None
+            else np.asarray(req.water_well_rates_l_h, dtype=float)
+        )
+        if water_rates is not None and water_rates.shape != expected_shape:
+            raise ValueError(
+                f"Water well-rate array must have shape {expected_shape}."
+            )
+        porosity = req.porosity
+        if req.porosity_volume is not None:
+            porosity = np.asarray(req.porosity_volume, dtype=float)
+            if porosity.shape != expected_shape:
+                raise ValueError(
+                    f"Porosity volume must have shape {expected_shape}."
+                )
+        permeability_mD = req.permeability_mD
+        if req.permeability_volume_mD is not None:
+            permeability_mD = np.asarray(
+                req.permeability_volume_mD, dtype=float
+            )
+            if permeability_mD.shape != expected_shape:
+                raise ValueError(
+                    f"Permeability volume must have shape {expected_shape}."
+                )
+        return simulate_compositional_reservoir_3d(
+            component_grid(req.component_moles),
+            water_volume_l,
+            nx=req.nx,
+            ny=req.ny,
+            nz=req.nz,
+            length_x_m=req.length_x_m,
+            length_y_m=req.length_y_m,
+            length_z_m=req.length_z_m,
+            porosity=porosity,
+            permeability_m2=permeability_mD * 9.869233e-16,
+            initial_pressure_bar=req.initial_pressure_bar,
+            temperature_k=req.temperature_C + 273.15,
+            salinity_mol_l=req.salinity_mol_L,
+            duration_h=req.duration_h,
+            dt_h=req.dt_h,
+            component_well_rates_mol_h=component_rates,
+            water_well_rates_l_h=water_rates,
+            max_timestep_retries=req.max_timestep_retries,
+            n_snapshots=req.n_snapshots,
+        )
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -634,6 +920,66 @@ async def geo_parse(file: UploadFile = File(...)):
         "data":     data,
         "raw_data": raw_data,
     }
+
+
+@app.post("/api/geoscience/ingest")
+async def ingest_geoscience(files: List[UploadFile] = File(...)):
+    """Ingest multiple well, seismic, surface, GRDECL, and history files."""
+    from n2bio.geology import ingest_geoscience_files
+
+    try:
+        if not files or len(files) > 20:
+            raise ValueError("Upload between 1 and 20 geoscience files per request.")
+        uploaded = []
+        total_bytes = 0
+        for file in files:
+            filename = file.filename or "upload"
+            content = await file.read()
+            total_bytes += len(content)
+            if total_bytes > 50 * 1024 * 1024:
+                raise ValueError("Combined geoscience uploads exceed 50 MiB.")
+            uploaded.append((filename, content))
+        return ingest_geoscience_files(uploaded)
+    except (ImportError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/geophysics/invert")
+def invert_seismic_properties(req: SeismicInversionRequest):
+    """Create bootstrapped property volumes from seismic attributes and well ties."""
+    from n2bio.geophysics import bootstrap_property_inversion
+
+    try:
+        return bootstrap_property_inversion(
+            np.asarray(req.seismic_attribute, dtype=float),
+            req.well_ties,
+            n_realizations=req.n_realizations,
+            random_seed=req.random_seed,
+            thresholds=req.thresholds,
+            correlation_length_cells=req.correlation_length_cells,
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/geology/characterize")
+def characterize_geology(req: GeologicalCharacterizationRequest):
+    """Generate property ensembles, connectivity, and biological screening maps."""
+    from n2bio.geology import characterize_property_ensemble
+
+    try:
+        return characterize_property_ensemble(
+            req.mean_properties,
+            uncertainty=req.uncertainty,
+            n_realizations=req.n_realizations,
+            random_seed=req.random_seed,
+            suitability_criteria=req.suitability_criteria,
+            fracture_indicator=req.fracture_indicator,
+            fracture_threshold=req.fracture_threshold,
+            correlation_length_cells=req.correlation_length_cells,
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------

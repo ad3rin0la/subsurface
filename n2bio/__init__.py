@@ -16,7 +16,7 @@ Key physical processes modelled
 - Nitrogenase N₂ fixation with H₂ and aromatic inhibition
 - Two-pool HC model (aliphatic fermentable + aromatic inhibitory)
 - NH₃/NH₄⁺ acid-base speciation
-- 1D reactive transport via IFDM
+- 1D IFDM flow utilities and 3D structured-grid microbial transport
 - Biological lifecycle phases (Phase 0–4)
 
 Quick Start
@@ -32,7 +32,7 @@ n2bio.components        – Component definitions and ComponentSystem
 n2bio.thermophysics     – EOS, viscosity, solubility
 n2bio.kinetics          – Monod, nitrogenase, HC degradation, parameters
 n2bio.geochemistry      – NH₃/NH₄⁺ speciation
-n2bio.transport         – IFDM grid, multiphase Darcy flow
+n2bio.transport         – IFDM flow and structured 3D microbial transport
 n2bio.simulation        – BiologicalState, lifecycle, ODE solver
 n2bio.verification      – Verification test suites (stages 1, 3, 4)
 n2bio.fba               – Matrix manifold FBA (Grassmann · Stiefel · SPD)
@@ -52,6 +52,8 @@ from .kinetics.parameters import KineticParameters, ReservoirConditions
 from .simulation.state import BiologicalState
 from .simulation.lifecycle import LifecyclePhase, LifecycleClassifier
 from .simulation.solver import N2BioBatchSolver
+from .simulation.reservoir_3d import simulate_reservoir_3d
+from .simulation.compositional_3d import simulate_compositional_reservoir_3d
 
 # ---- Convenience high-level class ----
 from .thermophysics.eos import PengRobinsonEOS, MixturePREOS
@@ -59,6 +61,7 @@ from .thermophysics.solubility import N2Solubility, CO2Solubility, H2Solubility
 from .geochemistry.speciation import NH3Speciation
 from .transport.grid import IFDMGrid1D
 from .transport.flow import MultiphaseFlow1D
+from .transport.microbial import simulate_microbial_transport_3d
 
 # ---- Manifold FBA ----
 from .fba import (
@@ -182,6 +185,14 @@ from .io import (
     parse_yaml,
     convert_record,
 )
+from .geology import (
+    characterize_property_ensemble,
+    ingest_geoscience_files,
+    parse_grdecl,
+    parse_production_history_csv,
+    parse_surface_csv,
+)
+from .geophysics import bootstrap_property_inversion
 
 __all__ = [
     # Main entry point
@@ -197,6 +208,8 @@ __all__ = [
     "LifecycleClassifier",
     # Solvers / models
     "N2BioBatchSolver",
+    "simulate_reservoir_3d",
+    "simulate_compositional_reservoir_3d",
     "PengRobinsonEOS",
     "MixturePREOS",
     "N2Solubility",
@@ -205,6 +218,7 @@ __all__ = [
     "NH3Speciation",
     "IFDMGrid1D",
     "MultiphaseFlow1D",
+    "simulate_microbial_transport_3d",
     # Manifold FBA
     "CommunityState",
     "CommunityFBAResult",
@@ -221,4 +235,11 @@ __all__ = [
     "parse_json",
     "parse_yaml",
     "convert_record",
+    # Geoscience
+    "ingest_geoscience_files",
+    "parse_grdecl",
+    "parse_surface_csv",
+    "parse_production_history_csv",
+    "bootstrap_property_inversion",
+    "characterize_property_ensemble",
 ]

@@ -18,6 +18,12 @@ dissolved_H2         : Convenience function
 """
 
 from .eos import PengRobinsonEOS, MixturePREOS
+from .compositional import GasBrineFlashResult, flash_gas_brine
+from .three_phase import (
+    COMPOSITIONAL_COMPONENT_NAMES,
+    ThreePhaseFlashResult,
+    flash_three_phase,
+)
 from .viscosity import FrictionTheoryViscosity, GasMixtureViscosity
 from .solubility import (
     N2Solubility,
@@ -31,6 +37,11 @@ from .solubility import (
 __all__ = [
     "PengRobinsonEOS",
     "MixturePREOS",
+    "GasBrineFlashResult",
+    "flash_gas_brine",
+    "COMPOSITIONAL_COMPONENT_NAMES",
+    "ThreePhaseFlashResult",
+    "flash_three_phase",
     "FrictionTheoryViscosity",
     "GasMixtureViscosity",
     "N2Solubility",

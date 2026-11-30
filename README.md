@@ -73,7 +73,9 @@ n2bio/
 ├── components.py           Component definitions (N₂, CO₂, H₂, NH₃, HC_ali, HC_arom, …)
 ├── thermophysics/
 │   ├── eos.py              Peng-Robinson EOS (pure + mixture), fugacity, departure enthalpy
-│   ├── solubility.py       Henry's law gas solubility in NaCl brine (Fernandez-Prini 2003)
+│   ├── solubility.py       Approximate Henry's law gas solubility in NaCl brine
+│   ├── compositional.py    Local PR gas / Henry-law brine flash with component balance
+│   ├── three_phase.py      Local PR gas/oil + Henry-brine equilibrium flash
 │   └── viscosity.py        Friction-theory viscosity (Quiñones-Cisneros model) + Wilke mixing
 ├── kinetics/
 │   ├── parameters.py       KineticParameters and ReservoirConditions dataclasses
@@ -84,11 +86,19 @@ n2bio/
 │   └── speciation.py       NH₃/NH₄⁺ acid-base speciation (Van't Hoff temperature correction)
 ├── transport/
 │   ├── grid.py             1D IFDM grid (Narasimhan & Witherspoon 1976)
-│   └── flow.py             Multiphase Darcy flow, Brooks-Corey relative permeability
+│   ├── flow.py             Multiphase Darcy flow, Brooks-Corey relative permeability
+│   └── microbial.py        3D aqueous inoculum transport, retention, and colonization
 ├── simulation/
 │   ├── state.py            BiologicalState dataclass (full ODE state vector)
 │   ├── lifecycle.py        Lifecycle phase classifier (Phase 0–4)
-│   └── solver.py           N2BioBatchSolver — stiff BDF ODE integration
+│   ├── solver.py           N2BioBatchSolver — stiff BDF ODE integration
+│   └── reservoir_3d.py     Reduced 3D aqueous transport + cell-local kinetics
+│   └── compositional_3d.py Fully implicit 3D compositional gas/oil/brine solver
+├── geology/
+│   ├── ingest.py           LAS, SEG-Y, surfaces, GRDECL, and history readers
+│   └── characterization.py Geological realizations and probability volumes
+├── geophysics/
+│   └── inversion.py        Well-tied seismic-attribute bootstrap
 ├── fba/
 │   ├── manifold_fba.py     Matrix manifold FBA core (Grassmann · Stiefel · SPD)
 │   └── bridge.py           BiologicalState → CommunityState unit-conversion bridge
@@ -98,6 +108,220 @@ n2bio/
     ├── stage3_kinetics.py  Monod, nitrogenase, HC degradation kinetic checks
     └── stage4_hc.py        Full batch lifecycle and H₂ yield quantitative verification
 ```
+
+### 3D microbial inoculum transport and biological sweep
+
+The transport module includes a structured 3D Cartesian-grid screening model
+for microbial inoculum delivery through water-filled pore space. It tracks
+suspended and attached biomass, directional advection/dispersion,
+attachment/detachment, and optional growth and decay. WAG cycles can switch
+aqueous injection on and off, and the model reports thresholded colonized pore
+volume as biological sweep efficiency.
+
+```python
+from n2bio import simulate_microbial_transport_3d
+
+result = simulate_microbial_transport_3d(
+    nx=20, ny=10, nz=6,
+    length_x_m=1000.0, length_y_m=500.0, length_z_m=60.0,
+    porosity=0.15,
+    water_saturation=0.8,
+    inoculum_concentration_g_L=0.005,
+    injection_duration_h=72.0,
+    duration_h=30 * 24,
+    dt_h=6.0,
+    darcy_velocity_x_m_per_h=0.05,
+    injection_mode="wag",
+    wag_cycle_h=48.0,
+    wag_water_fraction=0.5,
+    foam_mobility_reduction_factor=1.0,
+)
+print(result["metrics"]["biological_sweep_efficiency"])
+```
+
+The dashboard exposes this as **Microbial Sweep 3D** and the API as
+`POST /api/microbial-transport/run`. Cells are advected in the aqueous phase;
+nitrogen gas is not assumed to carry bacteria. The foam mobility reduction
+factor is currently an empirical dispersivity proxy, not a gas-foam flow or
+phase-behavior model. This first 3D version uses a regular grid with uniform
+properties; it does not yet import Petrel/ECLIPSE corner-point geometry or
+heterogeneous property volumes. Growth, retention, dispersivity, and the
+biomass cutoff must be calibrated to organism-specific core-flood data before
+predictive field use. It does not yet couple biomass to hydrogen-generation
+kinetics, permeability damage, or compositional multiphase flow.
+
+### Geological ingestion and spatial characterization APIs
+
+The geoscience workflow is exposed separately from the legacy single-file
+well-log view. The dashboard's **Geological Data** tab includes a multi-file
+project upload; characterization and inversion can then be called through
+their documented API endpoints:
+
+- `POST /api/geoscience/ingest` accepts multiple multipart files: LAS well
+  logs, SEG-Y volumes, XYZ/CSV surfaces, GRDECL grids, and production-history
+  CSVs. LAS curves and production records retain their source units;
+  GRDECL `DIMENS`, `COORD`, `ZCORN`, `ACTNUM`, `PORO`, `PERMX/Y/Z`, `SWAT`,
+  `SGAS`, `SOIL`, `NTG`, `SATNUM`, and `ROCKNUM` are supported. Standard SEG-Y
+  import uses the optional `segyio` dependency (`pip install -e
+  '.[geoscience]'`) and requires trace headers to describe a regular
+  inline/crossline cube to emit `amplitude_volume_zyx`.
+- `POST /api/geophysics/invert` bootstraps calibrated property volumes from a
+  3D seismic attribute volume and at least three indexed well ties per
+  property. It returns individual realizations, ensemble mean/standard
+  deviation, and optional per-cell exceedance-probability volumes.
+- `POST /api/geology/characterize` samples multiple 3D property realizations
+  from mean and uncertainty volumes, computes probability of meeting
+  caller-supplied suitability windows, and estimates largest-cluster
+  connectivity from a fracture indicator or high-permeability proxy.
+
+All cell volumes use `[z][y][x]` order. The compositional solver API accepts
+optional `porosity_volume` and `permeability_volume_mD` arrays, so spatial
+property volumes can be applied without changing its scalar-property request
+or the older `/api/reservoir/run` behavior. Uploaded log/surface data are not
+automatically interpolated into a grid; seismic-to-property mapping requires
+explicit well ties. The inversion is a bootstrap linear attribute calibration,
+not wave-equation inversion. GRDECL coordinates and properties retain their
+supplied units. Production records retain source rate units and are not yet
+converted into well controls.
+
+These are ensemble/screening tools, not field-calibrated biological
+probabilities. The ensemble uses a configurable isotropic Gaussian
+correlation-length proxy, not a variogram-conditioned geological model.
+Suitability probabilities mean the
+fraction of realizations inside user-provided property windows; microbial
+viability requires lab/field calibration data. Fracture connectivity is a
+6-neighbour grid heuristic, not a discrete-fracture network. Request and
+response limits are bounded to protect memory use.
+
+### 3D reservoir transport and microbial production
+
+The reservoir simulator and dashboard use a uniform Cartesian 3D grid with
+`(z, y, x)` cell arrays. Its three-phase flow model solves a sparse pressure
+equation with Corey relative permeabilities and Brooks-Corey capillary
+potentials, advances water/oil/gas saturations, and transports phase-associated
+species alongside cell-local microbial reactions. At each step, a conservative
+cell-local flash repartitions N₂, CO₂, and H₂ between PR-EOS gas and
+Henry-law brine at the local pressure and temperature. Gas volume is updated
+from the flash and remaining oil volume is adjusted while conserving the
+tracked hydrocarbon pseudo-component amounts.
+
+```python
+from n2bio import (
+    BiologicalState,
+    KineticParameters,
+    ReservoirConditions,
+    simulate_reservoir_3d,
+)
+
+result = simulate_reservoir_3d(
+    KineticParameters(),
+    ReservoirConditions(),
+    BiologicalState(
+        N2_aq=5e-4, NH4_aq=1e-4, HC_ali=4.25e-3,
+        HC_arom=0.75e-3, X=0.005, P_N2=100,
+    ),
+    nx=20, ny=10, nz=6,
+    length_x_m=1000, length_y_m=500, length_z_m=60,
+    darcy_velocity_x_m_per_h=0.05,
+    duration_h=720, dt_h=6,
+)
+print(result["metrics"])
+```
+
+The dashboard's **Reservoir 3D** view calls `POST /api/reservoir/run` and
+displays XY depth slices and XZ sections over time. Requested Darcy velocities
+are treated as targets and adaptively reduced when calculated pressure would
+fall below 50% of the reference reservoir pressure (with a 1 bar minimum).
+The model remains a prototype: it assumes uniform porosity, permeability,
+initial saturations, and properties; omits gravity, well controls, and
+heterogeneous/Petrel grid properties; and treats gas/brine transfer as
+instantaneous local equilibrium. HC_ali and HC_arom remain nonvolatile
+oil-phase pseudo-components; oil/gas equilibrium, water vapor, electrolyte
+speciation, and high-pressure brine PVT are not modeled. Henry correlations
+are approximate and need reservoir-specific calibration. Reported H₂ recovery
+is gas plus aqueous x-boundary outflow, not validated well deliverability.
+Calibrate the flow, transport, thermodynamics, and kinetics before predictive
+use.
+
+### Fully implicit 3D compositional solver (API)
+
+`POST /api/compositional/run` is a separate, higher-cost simulator endpoint;
+the existing **Reservoir 3D** dashboard continues to use the reduced model
+above. This solver uses the 3D Cartesian grid as its common spatial framework,
+with pressure, each explicit component's total moles, and aqueous volume as
+cell unknowns. Backward-Euler component and water balances are coupled to
+cell-local Peng–Robinson gas/oil equilibrium, fugacity-corrected Henry
+partitioning for N₂/CO₂/H₂, capillary potentials, Corey relative
+permeabilities, and closed-boundary finite-volume transport. Component and
+water well-rate arrays provide signed cell sources (positive injection,
+negative production); the solver does not yet impose pressure/rate well
+controls or couple microbial reaction kinetics.
+
+The explicit inventory has 16 species in the exact order returned as
+`component_names`: N₂, CO₂, H₂, methane, ethane, propane, n-butane, n-pentane,
+n-hexane, n-heptane, n-octane, benzene, toluene, o-xylene, m-xylene, p-xylene.
+Every request must provide a cell array for all 13 molecular hydrocarbons,
+using explicit zero arrays for absent species. Hydrocarbon species stay
+explicit in the EOS; no aggregate oil surrogate or inferred split from
+`HC_ali` / `HC_arom` is performed. Callers construct any microbial source
+rates externally.
+
+Request example (each nested array is ordered `[z][y][x]`; `component_moles`
+values are mol/cell, `water_volume_l` is L/cell, and rate arrays are per hour):
+
+```json
+{
+  "nx": 2, "ny": 2, "nz": 2,
+  "length_x_m": 2, "length_y_m": 2, "length_z_m": 2,
+  "porosity": 0.02, "permeability_mD": 50,
+  "initial_pressure_bar": 150, "temperature_C": 85,
+  "salinity_mol_L": 0.5, "duration_h": 1, "dt_h": 1,
+  "component_moles": {
+    "N2": [[[0.1, 0.1], [0.1, 0.1]], [[0.1, 0.1], [0.1, 0.1]]],
+    "methane": [[[0.2, 0.2], [0.2, 0.2]], [[0.2, 0.2], [0.2, 0.2]]],
+    "ethane": [[[0, 0], [0, 0]], [[0, 0], [0, 0]]],
+    "propane": [[[0, 0], [0, 0]], [[0, 0], [0, 0]]],
+    "n-butane": [[[0, 0], [0, 0]], [[0, 0], [0, 0]]],
+    "n-pentane": [[[0, 0], [0, 0]], [[0, 0], [0, 0]]],
+    "n-hexane": [[[0, 0], [0, 0]], [[0, 0], [0, 0]]],
+    "n-heptane": [[[0, 0], [0, 0]], [[0, 0], [0, 0]]],
+    "n-octane": [[[0, 0], [0, 0]], [[0, 0], [0, 0]]],
+    "benzene": [[[0, 0], [0, 0]], [[0, 0], [0, 0]]],
+    "toluene": [[[0, 0], [0, 0]], [[0, 0], [0, 0]]],
+    "o-xylene": [[[0, 0], [0, 0]], [[0, 0], [0, 0]]],
+    "m-xylene": [[[0, 0], [0, 0]], [[0, 0], [0, 0]]],
+    "p-xylene": [[[0, 0], [0, 0]], [[0, 0], [0, 0]]]
+  },
+  "water_volume_l": [[[0.7, 0.7], [0.7, 0.7]], [[0.7, 0.7], [0.7, 0.7]]],
+  "component_well_rates_mol_h": {},
+  "n_snapshots": 2
+}
+```
+
+For reproducible input preparation, use the exported
+`COMPOSITIONAL_COMPONENT_NAMES` list. Grids are currently limited to 64 cells;
+larger simulations require solver performance work. Hydrocarbon critical
+properties are linked to NIST Chemistry WebBook entries in
+`n2bio/components.py`. Pure-water CO₂/H₂ Henry references follow Sander (2023)
+and Fernández-Prini et al. (2003), but salting-out corrections remain
+screening estimates and the high-pressure brine extrapolation is unvalidated;
+the API reports this limitation rather than assigning a numerical confidence
+interval unsupported by data. Hydrocarbon aqueous partitioning is omitted.
+Available PR binary interactions are sourced from
+ChemSep and AGA/ISO; missing pairs are assumed zero only as an explicit
+fallback and are returned in `thermodynamics.uncalibrated_binary_interactions`.
+The capillary potential is an empirical saturation function with a
+permeability-based entry-pressure heuristic, not a calibrated rock-type
+correlation; run sensitivity cases with independently justified parameters
+before interpreting forecasts.
+Hydrocarbon dissolution in water, electrolyte speciation, gravity, imported
+corner-point grids, microbial coupling, and validated field-well recovery are
+not yet represented. This endpoint is a research prototype, not a calibrated
+field forecasting tool. Nonlinear updates are bounded; on nonlinear or local
+flash failure, the solver rejects the step and halves its timestep up to eight
+times by default. Exhausted retries raise a convergence error; no partial or
+success-shaped result is returned. `metrics` reports rejected attempts and
+the smallest accepted timestep.
 
 ---
 

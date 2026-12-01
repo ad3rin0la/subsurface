@@ -142,7 +142,8 @@ body{font-family:'IBM Plex Sans',sans-serif;background:var(--bg);color:var(--tex
     <button class="tab-btn active"  onclick="switchView('single',this)">Single Run</button>
     <button class="tab-btn"         onclick="switchView('sweep',this)">Sweep</button>
     <button class="tab-btn"         onclick="switchView('compare',this)">Compare</button>
-    <button class="tab-btn"         onclick="switchView('reservoir',this)">Reservoir 1D</button>
+    <button class="tab-btn"         onclick="switchView('reservoir',this)">Reservoir 3D</button>
+    <button class="tab-btn"         onclick="switchView('microbial',this)">Microbial Sweep 3D</button>
     <button class="tab-btn"         onclick="switchView('geo',this)">Geological Data</button>
   </div>
   <div class="topbar-status">
@@ -286,77 +287,132 @@ body{font-family:'IBM Plex Sans',sans-serif;background:var(--bg);color:var(--tex
   </div>
 </div>
 
-<!-- ── RESERVOIR 1D ── -->
+<!-- ── RESERVOIR 3D ── -->
 <div class="view" id="view-reservoir">
   <div class="reservoir-controls">
-    <div class="ctrl-group"><div class="ctrl-label">Cells</div><input class="ctrl-input" id="r-n_cells" type="number" value="20" style="width:70px"></div>
-    <div class="ctrl-group"><div class="ctrl-label">Domain [m]</div><input class="ctrl-input" id="r-domain" type="number" value="100" style="width:80px"></div>
-    <div class="ctrl-group"><div class="ctrl-label">Grid</div>
-      <select class="ctrl-select" id="r-grid_type"><option value="uniform">Uniform</option><option value="logarithmic">Logarithmic</option></select></div>
-    <div class="ctrl-group"><div class="ctrl-label">t_end [days]</div><input class="ctrl-input" id="r-t_end_days" type="number" value="30" style="width:80px"></div>
-    <div class="ctrl-group"><div class="ctrl-label">dt [h]</div><input class="ctrl-input" id="r-dt_h" type="number" value="12" style="width:70px"></div>
-    <div class="ctrl-group"><div class="ctrl-label">Darcy vel [m/h]</div><input class="ctrl-input" id="r-darcy" type="number" value="0.5" step="0.1" style="width:80px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Nx</div><input class="ctrl-input" id="r-nx" type="number" value="20" min="2" max="100" style="width:60px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Ny</div><input class="ctrl-input" id="r-ny" type="number" value="10" min="2" max="100" style="width:60px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Nz</div><input class="ctrl-input" id="r-nz" type="number" value="6" min="2" max="100" style="width:60px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Lx [m]</div><input class="ctrl-input" id="r-lx" type="number" value="1000" min="1" style="width:75px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Ly [m]</div><input class="ctrl-input" id="r-ly" type="number" value="500" min="1" style="width:75px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Lz [m]</div><input class="ctrl-input" id="r-lz" type="number" value="60" min="1" style="width:70px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Duration [days]</div><input class="ctrl-input" id="r-duration" type="number" value="30" min="0.1" style="width:85px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">dt [h]</div><input class="ctrl-input" id="r-dt_h" type="number" value="6" min="0.01" style="width:70px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Darcy vx [m/h]</div><input class="ctrl-input" id="r-vx" type="number" value="0.05" min="0" step="0.01" style="width:85px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">vy</div><input class="ctrl-input" id="r-vy" type="number" value="0" min="0" step="0.01" style="width:65px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">vz</div><input class="ctrl-input" id="r-vz" type="number" value="0" min="0" step="0.01" style="width:65px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Water sat.</div><input class="ctrl-input" id="r-sw" type="number" value="0.8" min="0.01" max="1" step="0.05" style="width:65px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Gas sat.</div><input class="ctrl-input" id="r-sg" type="number" value="0.05" min="0" max="0.9" step="0.05" style="width:65px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Injected gas frac.</div><input class="ctrl-input" id="r-inj-gas-frac" type="number" value="0.2" min="0" max="1" step="0.05" style="width:85px"></div>
     <div class="ctrl-group"><div class="ctrl-label">P_inj N₂ [bar]</div><input class="ctrl-input" id="r-P_N2" type="number" value="100" style="width:80px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Dispersion [m²/h]</div><input class="ctrl-input" id="r-dispersion" type="number" value="0.01" min="0" step="0.01" style="width:90px"></div>
     <div class="ctrl-group"><div class="ctrl-label">Snapshots</div><input class="ctrl-input" id="r-snapshots" type="number" value="7" style="width:60px"></div>
-    <button class="sweep-btn" id="res-run-btn" onclick="runReservoir()" style="background:var(--purple)">▶ Run 1D</button>
+    <button class="sweep-btn" id="res-run-btn" onclick="runReservoir()" style="background:var(--purple)">▶ Run 3D</button>
   </div>
-  <div id="res-geo-badge" style="display:none;padding:6px 16px;background:rgba(16,185,129,.1);border-bottom:1px solid rgba(16,185,129,.2);font-size:11px;font-family:'IBM Plex Mono',monospace;color:var(--green);">
-    ✓ Geological data applied — heterogeneous field active
+  <div style="padding:8px 16px;background:rgba(245,158,11,.08);border-bottom:1px solid var(--border);font-size:11px;color:var(--amber);line-height:1.5">
+    3D pressure/capillary flow with cell-local reactions and conservative, instantaneous PR gas / Henry-law brine equilibrium for N₂, CO₂, and H₂. Gas volume responds to local pressure and phase composition. Hydrocarbon pseudo-components remain in the oil phase; oil/gas equilibrium, gravity, and heterogeneous grids are not modeled.
   </div>
   <div id="res-snapshot-bar" class="snapshot-slider-wrap" style="display:none">
     <span class="snapshot-label" id="snap-time-label">t = 0 d</span>
     <input class="snapshot-slider" type="range" id="snap-slider" min="0" max="0" value="0" oninput="renderSnapshot(parseInt(this.value))">
     <span style="font-size:10px;color:var(--text-dim);font-family:'IBM Plex Mono',monospace" id="snap-count"></span>
   </div>
-  <div id="res-empty" class="empty-state"><div class="empty-icon">⬡</div><div class="empty-text">No reservoir simulation yet</div><div class="empty-hint">Configure grid + conditions, then Run 1D</div></div>
+  <div id="res-empty" class="empty-state"><div class="empty-icon">⬡</div><div class="empty-text">No reservoir simulation yet</div><div class="empty-hint">Configure a 3D grid and conditions, then Run 3D</div></div>
   <div id="res-content" style="display:none;flex:1;overflow-y:auto;">
+    <div class="metrics-bar">
+      <div class="metric-card"><div class="metric-label">H₂ generated</div><div class="metric-value green" id="res-h2-generated">—</div><div class="metric-unit">mol</div></div>
+      <div class="metric-card"><div class="metric-label">H₂ recovered</div><div class="metric-value blue" id="res-h2-recovered">—</div><div class="metric-unit">mol gas + aqueous x-outflow</div></div>
+      <div class="metric-card"><div class="metric-label">Peak biomass</div><div class="metric-value amber" id="res-peak-biomass">—</div><div class="metric-unit">g VSS/L</div></div>
+      <div class="metric-card"><div class="metric-label">Mean dissolved N₂</div><div class="metric-value" id="res-mean-n2">—</div><div class="metric-unit">mol/L</div></div>
+    </div>
+    <div class="snapshot-slider-wrap">
+      <span class="snapshot-label" id="res-depth-label">Depth layer</span>
+      <input class="snapshot-slider" type="range" id="res-depth" min="0" max="5" value="0" oninput="renderReservoirSlices()">
+      <span class="snapshot-label" id="res-y-label">Y section</span>
+      <input class="snapshot-slider" type="range" id="res-y-slice" min="0" max="9" value="0" oninput="renderReservoirSlices()">
+    </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px;">
-      <!-- Reservoir property map -->
-      <div class="chart-panel wide">
-        <div class="chart-panel-header"><span class="chart-title">Reservoir Property Map</span><span class="chart-sub">porosity · permeability along column</span></div>
-        <div class="chart-container" style="min-height:140px"><canvas id="res-prop-chart"></canvas></div>
-      </div>
-      <!-- Spatial profile charts — variable selected via tab -->
       <div class="chart-panel wide">
         <div class="chart-panel-header">
-          <span class="chart-title">Spatial Profile</span>
-          <div style="display:flex;gap:6px;">
+          <span class="chart-title" id="res-variable-title">Dissolved N₂</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button class="sweep-btn" onclick="setSpatVar('N2_aq')" style="font-size:10px;padding:3px 8px;background:var(--accent2)" id="sv-N2_aq">N₂(aq)</button>
-            <button class="sweep-btn" onclick="setSpatVar('X')"     style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-X">Biomass</button>
+            <button class="sweep-btn" onclick="setSpatVar('N2_g')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-N2_g">N₂(g)</button>
+            <button class="sweep-btn" onclick="setSpatVar('CO2_g')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-CO2_g">CO₂(g)</button>
+            <button class="sweep-btn" onclick="setSpatVar('H2_g')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-H2_g">H₂(g)</button>
+            <button class="sweep-btn" onclick="setSpatVar('CO2_aq')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-CO2_aq">CO₂(aq)</button>
+            <button class="sweep-btn" onclick="setSpatVar('X')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-X">Biomass</button>
             <button class="sweep-btn" onclick="setSpatVar('cum_H2')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-cum_H2">H₂</button>
-            <button class="sweep-btn" onclick="setSpatVar('HC_ali')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-HC_ali">HC_ali</button>
-            <button class="sweep-btn" onclick="setSpatVar('f_arom')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-f_arom">f_arom</button>
+            <button class="sweep-btn" onclick="setSpatVar('HC_ali')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-HC_ali">Aliphatic HC</button>
+            <button class="sweep-btn" onclick="setSpatVar('f_arom')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-f_arom">Aromatic fraction</button>
             <button class="sweep-btn" onclick="setSpatVar('NH4_aq')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-NH4_aq">NH₄⁺</button>
+            <button class="sweep-btn" onclick="setSpatVar('S_w')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-S_w">Sw</button>
+            <button class="sweep-btn" onclick="setSpatVar('S_o')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-S_o">So</button>
+            <button class="sweep-btn" onclick="setSpatVar('S_g')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-S_g">Sg</button>
+            <button class="sweep-btn" onclick="setSpatVar('pressure_bar')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="sv-pressure_bar">Pressure</button>
           </div>
         </div>
-        <div class="chart-container" style="min-height:220px"><canvas id="res-spat-chart"></canvas></div>
+        <div class="heatmap-wrap"><canvas id="res-xy-slice"></canvas></div>
       </div>
-      <!-- Heatmap -->
       <div class="chart-panel wide">
-        <div class="chart-panel-header"><span class="chart-title">Space–Time Heatmap</span><span class="chart-sub" id="hm-sub">cum H₂ [mmol/L] across column × time</span></div>
-        <div style="display:flex;gap:6px;margin-bottom:8px;">
-          <button class="sweep-btn" onclick="setHeatmapVar('cum_H2')" style="font-size:10px;padding:3px 8px;background:var(--green)" id="hv-cum_H2">H₂</button>
-          <button class="sweep-btn" onclick="setHeatmapVar('X')"      style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="hv-X">Biomass</button>
-          <button class="sweep-btn" onclick="setHeatmapVar('N2_aq')"  style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="hv-N2_aq">N₂(aq)</button>
-          <button class="sweep-btn" onclick="setHeatmapVar('f_arom')" style="font-size:10px;padding:3px 8px;background:var(--border2);color:var(--text-dim)" id="hv-f_arom">f_arom</button>
-        </div>
-        <div class="heatmap-wrap"><canvas id="res-heatmap"></canvas></div>
+        <div class="chart-panel-header"><span class="chart-title">XZ section</span><span class="chart-sub" id="res-xz-sub">selected Y index</span></div>
+        <div class="heatmap-wrap"><canvas id="res-xz-section"></canvas></div>
       </div>
-      <!-- Injection-front + total metrics -->
-      <div class="chart-panel">
-        <div class="chart-panel-header"><span class="chart-title">Front Propagation</span><span class="chart-sub">N₂ front position vs time</span></div>
-        <div class="chart-container" style="min-height:180px"><canvas id="res-front-chart"></canvas></div>
-      </div>
-      <div class="chart-panel">
-        <div class="chart-panel-header"><span class="chart-title">Column-Integrated H₂</span><span class="chart-sub">total pore-volume production</span></div>
-        <div class="chart-container" style="min-height:180px"><canvas id="res-total-chart"></canvas></div>
-      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── MICROBIAL SWEEP ── -->
+<div class="view" id="view-microbial">
+  <div class="reservoir-controls">
+    <div class="ctrl-group"><div class="ctrl-label">Nx</div><input class="ctrl-input" id="mt-nx" type="number" value="20" min="2" max="100" style="width:60px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Ny</div><input class="ctrl-input" id="mt-ny" type="number" value="10" min="2" max="100" style="width:60px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Nz</div><input class="ctrl-input" id="mt-nz" type="number" value="6" min="2" max="100" style="width:60px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Lx [m]</div><input class="ctrl-input" id="mt-lx" type="number" value="1000" min="1" style="width:75px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Ly [m]</div><input class="ctrl-input" id="mt-ly" type="number" value="500" min="1" style="width:75px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Lz [m]</div><input class="ctrl-input" id="mt-lz" type="number" value="60" min="1" style="width:70px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Duration [days]</div><input class="ctrl-input" id="mt-duration" type="number" value="30" min="0.1" style="width:85px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Darcy vx [m/h]</div><input class="ctrl-input" id="mt-vx" type="number" value="0.05" min="0" step="0.01" style="width:85px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Darcy vy</div><input class="ctrl-input" id="mt-vy" type="number" value="0" min="0" step="0.01" style="width:65px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Darcy vz</div><input class="ctrl-input" id="mt-vz" type="number" value="0" min="0" step="0.01" style="width:65px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Inoculum [g VSS/L]</div><input class="ctrl-input" id="mt-inoculum" type="number" value="0.005" min="0" step="0.001" style="width:100px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Attachment [h⁻¹]</div><input class="ctrl-input" id="mt-attach" type="number" value="0.01" min="0" step="0.001" style="width:85px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Water sat.</div><input class="ctrl-input" id="mt-sw" type="number" value="0.8" min="0.01" max="1" step="0.05" style="width:65px"></div>
+    <div class="ctrl-group"><div class="ctrl-label">Injection</div><select class="ctrl-select" id="mt-mode"><option value="continuous">Continuous water</option><option value="wag">WAG</option></select></div>
+    <div class="ctrl-group"><div class="ctrl-label">N₂ foam MRF</div><input class="ctrl-input" id="mt-foam" type="number" value="1" min="1" step="1" style="width:75px"></div>
+    <button class="sweep-btn" id="mt-run-btn" onclick="runMicrobialTransport()" style="background:var(--green)">▶ Simulate</button>
+  </div>
+  <div style="padding:8px 16px;background:rgba(245,158,11,.08);border-bottom:1px solid var(--border);font-size:11px;color:var(--amber);line-height:1.5">
+    3D Cartesian screening model with uniform properties. Inoculum moves with aqueous flow; nitrogen gas is not treated as a bacterial carrier. Foam mobility reduction is an empirical dispersivity proxy, not a compositional foam simulator or Petrel-grid import.
+  </div>
+  <div id="mt-empty" class="empty-state"><div class="empty-icon">⬡</div><div class="empty-text">No microbial transport run yet</div><div class="empty-hint">Set injection and retention parameters, then Simulate</div></div>
+  <div id="mt-results" style="display:none;flex:1;overflow:auto">
+    <div class="metrics-bar">
+      <div class="metric-card"><div class="metric-label">Colonized pore volume</div><div class="metric-value green" id="mt-colonized">—</div><div class="metric-unit">m³ water-filled pore space</div></div>
+      <div class="metric-card"><div class="metric-label">Biological sweep</div><div class="metric-value blue" id="mt-sweep">—</div><div class="metric-unit">thresholded pore-volume fraction</div></div>
+      <div class="metric-card"><div class="metric-label">Peak attached biomass</div><div class="metric-value amber" id="mt-peak">—</div><div class="metric-unit">g VSS/L water-filled pore space</div></div>
+    </div>
+    <div class="snapshot-slider-wrap">
+      <span class="snapshot-label" id="mt-layer-label">Layer 1</span>
+      <input class="snapshot-slider" type="range" id="mt-layer" min="0" max="5" value="0" oninput="renderMicrobialSlices()">
+      <span class="snapshot-label" id="mt-layer-count"></span>
+    </div>
+    <div class="charts-area" style="grid-template-columns:1fr 1fr">
+      <div class="chart-panel"><div class="chart-panel-header"><span class="chart-title">XY Biomass Slice</span><span class="chart-sub">attached biomass at selected depth</span></div><div class="heatmap-wrap"><canvas id="mt-xy-slice"></canvas></div></div>
+      <div class="chart-panel"><div class="chart-panel-header"><span class="chart-title">XZ Biomass Section</span><span class="chart-sub">attached biomass through mid-Y</span></div><div class="heatmap-wrap"><canvas id="mt-xz-section"></canvas></div></div>
+      <div class="chart-panel"><div class="chart-panel-header"><span class="chart-title">Biological Sweep Over Time</span><span class="chart-sub">attached biomass above threshold</span></div><div class="chart-container" style="min-height:240px"><canvas id="mt-sweep-chart"></canvas></div></div>
     </div>
   </div>
 </div>
 
 <!-- ── GEO DATA ── -->
 <div class="view geo-view" id="view-geo">
+  <div class="geo-upload-zone" style="margin:12px 20px 0;padding:16px" onclick="document.getElementById('geo-project-files').click()">
+    <div class="geo-upload-text">Import a spatial geoscience package</div>
+    <div class="geo-upload-hint">Multi-select LAS · SEG-Y · XYZ/CSV · GRDECL · production history</div>
+    <input type="file" id="geo-project-files" style="display:none" multiple accept=".las,.sgy,.segy,.csv,.txt,.grdecl,.inc,.data" onchange="geoProjectUpload(this.files)">
+  </div>
+  <div id="geo-project-result" style="display:none;margin:0 20px;padding:8px 12px;border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:11px;white-space:pre-wrap"></div>
   <div id="geo-upload-panel">
     <div class="geo-upload-zone" id="geo-dropzone" onclick="document.getElementById('geo-file-input').click()" ondragover="geoOnDragover(event)" ondragleave="geoOnDragleave(event)" ondrop="geoOnDrop(event)">
       <div class="geo-upload-icon">📂</div>
@@ -373,9 +429,8 @@ body{font-family:'IBM Plex Sans',sans-serif;background:var(--bg);color:var(--tex
       <div style="font-size:11px;font-weight:600;color:var(--text-bright);text-transform:uppercase;letter-spacing:.08em;margin:12px 0 6px">Detected Mapping</div>
       <div id="geo-mapping-tags" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
       <div style="font-size:11px;color:var(--text-dim);margin-top:12px;line-height:1.6">
-        Apply geological data to the Reservoir 1D simulation — porosity, permeability, and HC fields will be interpolated to the grid.
+        Multi-file imports support LAS, SEG-Y, surfaces, GRDECL grids, and production history. Log/surface observations still need spatial ties before gridding; the compositional API accepts explicit porosity and permeability volumes.
       </div>
-      <button class="apply-geo-btn" onclick="applyGeoToReservoir()">Apply to Reservoir 1D →</button>
       <button style="margin-top:6px;padding:5px 10px;background:none;border:1px solid var(--border2);color:var(--text-dim);border-radius:4px;font-size:11px;cursor:pointer;" onclick="resetGeo()">✕ Clear data</button>
     </div>
     <div class="geo-content">
@@ -403,8 +458,8 @@ body{font-family:'IBM Plex Sans',sans-serif;background:var(--bg);color:var(--tex
 // ═══════════════════════════════════════════════════════════════════════════
 const API='http://localhost:8765';
 let singleResult=null, sweepResult=null, compareScenarios=[];
-let reservoirResult=null, currentSnap=0, currentSpatVar='N2_aq', currentHmVar='cum_H2';
-let geoData=null, appliedGeoFields=null;
+let reservoirResult=null, microbialResult=null, currentSnap=0, currentSpatVar='N2_aq';
+let geoData=null;
 const _charts={};
 function destroyChart(id){if(_charts[id]){_charts[id].destroy();delete _charts[id];}}
 
@@ -614,47 +669,59 @@ function renderCompare(){
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// RESERVOIR 1D
+// RESERVOIR 3D
 // ═══════════════════════════════════════════════════════════════════════════
 const SPAT_META={
-  N2_aq:{label:'N₂(aq)',unit:'μmol/L',scale:1e6,color:'#06b6d4'},
-  X:{label:'Biomass X',unit:'mg VSS/L',scale:1e3,color:'#3b82f6'},
-  cum_H2:{label:'Cum H₂',unit:'mmol/L',scale:1e3,color:'#10b981'},
-  HC_ali:{label:'HC_ali',unit:'mmol/L',scale:1e3,color:'#f97316'},
-  f_arom:{label:'f_arom',unit:'-',scale:1,color:'#8b5cf6'},
-  NH4_aq:{label:'NH₄⁺',unit:'μmol/L',scale:1e6,color:'#a3e635'},
+  N2_aq:{label:'Dissolved N₂',unit:'mol/L',color:'#06b6d4'},
+  CO2_aq:{label:'Dissolved CO₂',unit:'mol/L',color:'#f59e0b'},
+  X:{label:'Biomass',unit:'g VSS/L',color:'#3b82f6'},
+  cum_H2:{label:'Cumulative H₂',unit:'mol/L',color:'#10b981'},
+  HC_ali:{label:'Aliphatic hydrocarbon',unit:'mol/L',color:'#f97316'},
+  f_arom:{label:'Aromatic fraction',unit:'-',color:'#8b5cf6'},
+  NH4_aq:{label:'Dissolved NH₄⁺',unit:'mol/L',color:'#a3e635'},
+  N2_g:{label:'Gas-phase N₂',unit:'mol/L gas',color:'#0ea5e9'},
+  CO2_g:{label:'Gas-phase CO₂',unit:'mol/L gas',color:'#ef4444'},
+  H2_g:{label:'Gas-phase H₂',unit:'mol/L gas',color:'#22c55e'},
+  S_w:{label:'Water saturation',unit:'fraction',color:'#06b6d4'},
+  S_o:{label:'Oil saturation',unit:'fraction',color:'#f97316'},
+  S_g:{label:'Gas saturation',unit:'fraction',color:'#8b5cf6'},
+  pressure_bar:{label:'Pressure',unit:'bar',color:'#f59e0b'},
 };
 
 async function runReservoir(){
   const btn=document.getElementById('res-run-btn');
-  btn.disabled=true;btn.textContent='⟳ Running…';setStatus('busy','1D simulation…');
-  const n_cells=parseInt(document.getElementById('r-n_cells').value);
+  btn.disabled=true;btn.textContent='⟳ Running…';setStatus('busy','3D reservoir simulation…');
+  const run=collectRequest();
   const req={
-    params:collectRequest().params,
-    conditions:collectRequest().conditions,
-    grid:{n_cells,domain_length_m:parseFloat(document.getElementById('r-domain').value),
-      grid_type:document.getElementById('r-grid_type').value,refinement:3.0},
-    t_end_days:parseFloat(document.getElementById('r-t_end_days').value),
+    params:run.params,
+    conditions:run.conditions,
+    initial:run.initial,
+    nx:parseInt(document.getElementById('r-nx').value),
+    ny:parseInt(document.getElementById('r-ny').value),
+    nz:parseInt(document.getElementById('r-nz').value),
+    length_x_m:parseFloat(document.getElementById('r-lx').value),
+    length_y_m:parseFloat(document.getElementById('r-ly').value),
+    length_z_m:parseFloat(document.getElementById('r-lz').value),
+    duration_h:parseFloat(document.getElementById('r-duration').value)*24,
     dt_h:parseFloat(document.getElementById('r-dt_h').value),
-    darcy_velocity:parseFloat(document.getElementById('r-darcy').value),
+    darcy_velocity_x_m_per_h:parseFloat(document.getElementById('r-vx').value),
+    darcy_velocity_y_m_per_h:parseFloat(document.getElementById('r-vy').value),
+    darcy_velocity_z_m_per_h:parseFloat(document.getElementById('r-vz').value),
+    water_saturation:parseFloat(document.getElementById('r-sw').value),
+    gas_saturation:parseFloat(document.getElementById('r-sg').value),
+    injection_gas_fraction:parseFloat(document.getElementById('r-inj-gas-frac').value),
+    dispersion_m2_per_h:parseFloat(document.getElementById('r-dispersion').value),
     n_snapshots:parseInt(document.getElementById('r-snapshots').value),
-    injection_P_N2_bar:parseFloat(document.getElementById('r-P_N2').value),
+    injection_P_N2_bar:parseFloat(document.getElementById('r-P_N2').value)
   };
-  // Apply geo fields if available
-  if(appliedGeoFields){
-    if(appliedGeoFields.porosity)    req.porosity_field=appliedGeoFields.porosity;
-    if(appliedGeoFields.permeability)req.permeability_field=appliedGeoFields.permeability;
-    if(appliedGeoFields.hc_ali)      req.HC_ali_field=appliedGeoFields.hc_ali;
-    if(appliedGeoFields.hc_arom)     req.HC_arom_field=appliedGeoFields.hc_arom;
-  }
   try{
     const r=await fetch(API+'/api/reservoir/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(req)});
-    if(!r.ok){const e=await r.json();throw new Error(e.detail);}
+    if(!r.ok){const e=await r.json();throw new Error(e.detail||r.statusText);}
     reservoirResult=await r.json();
     renderReservoir(reservoirResult);
-    setStatus('ok','1D complete');
+    setStatus('ok','3D reservoir complete');
   }catch(e){setStatus('err',e.message);alert('Reservoir error:\n'+e.message);}
-  finally{btn.disabled=false;btn.textContent='▶ Run 1D';}
+  finally{btn.disabled=false;btn.textContent='▶ Run 3D';}
 }
 
 function renderReservoir(d){
@@ -664,125 +731,166 @@ function renderReservoir(d){
   document.getElementById('res-snapshot-bar').style.display='';
   sldr.max=snaps.length-1; sldr.value=0;
   document.getElementById('snap-count').textContent=`${snaps.length} snapshots`;
-
-  // Property map
-  const gr=d.grid; const x=gr.centers;
-  destroyChart('res-prop');
-  _charts['res-prop']=new Chart(document.getElementById('res-prop-chart'),{type:'line',
-    data:{datasets:[
-      {label:'Porosity φ [-]',data:x.map((xi,i)=>({x:xi,y:gr.porosity[i]})),borderColor:'#f59e0b',pointRadius:3,tension:0,fill:false},
-      {label:'Perm [mD]/100',data:x.map((xi,i)=>({x:xi,y:gr.perm_mD[i]/100})),borderColor:'#8b5cf6',pointRadius:3,tension:0,fill:false,yAxisID:'y2'},
-    ]},
-    options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},
-      plugins:{legend:{labels:{boxWidth:10,font:{size:10},color:'#607090'}}},
-      scales:{x:{title:{display:true,text:'Distance [m]',color:'#607090'},grid:{color:'#232b3a'},ticks:{color:'#607090'}},
-        y:{title:{display:true,text:'Porosity [-]',color:'#f59e0b'},grid:{color:'#232b3a'},ticks:{color:'#607090'},min:0,max:.5},
-        y2:{position:'right',title:{display:true,text:'Perm/100 [mD]',color:'#8b5cf6'},grid:{drawOnChartArea:false},ticks:{color:'#607090'}}}}});
-
-  // Front propagation — x where N2_aq > 50% of max
-  const frontX=snaps.map(sn=>{
-    const maxN2=Math.max(...sn.N2_aq);
-    const thresh=maxN2*0.5;
-    let last=sn.x[0];
-    for(let i=0;i<sn.x.length;i++)if(sn.N2_aq[i]>thresh)last=sn.x[i];
-    return{x:sn.t_day,y:last};
-  });
-  destroyChart('res-front');
-  _charts['res-front']=new Chart(document.getElementById('res-front-chart'),{type:'line',
-    data:{datasets:[{label:'N₂ front [m]',data:frontX,borderColor:'#06b6d4',backgroundColor:'rgba(6,182,212,.1)',fill:true,tension:.3,pointRadius:3}]},
-    options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},
-      plugins:{legend:{labels:{boxWidth:10,font:{size:10},color:'#607090'}}},
-      scales:{x:{title:{display:true,text:'Time [days]',color:'#607090'},grid:{color:'#232b3a'},ticks:{color:'#607090'}},
-        y:{title:{display:true,text:'Front position [m]',color:'#06b6d4'},grid:{color:'#232b3a'},ticks:{color:'#607090'}}}}});
-
-  // Column-integrated H2
-  const intH2=snaps.map(sn=>{
-    const sum=sn.cum_H2.reduce((acc,v,i)=>acc+v*gr.volumes[i]*gr.porosity[i],0);
-    return{x:sn.t_day,y:sum*1000};  // mmol total
-  });
-  destroyChart('res-total');
-  _charts['res-total']=new Chart(document.getElementById('res-total-chart'),{type:'line',
-    data:{datasets:[{label:'Total H₂ [mmol]',data:intH2,borderColor:'#10b981',backgroundColor:'rgba(16,185,129,.1)',fill:true,tension:.3,pointRadius:3}]},
-    options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},
-      plugins:{legend:{labels:{boxWidth:10,font:{size:10},color:'#607090'}}},
-      scales:{x:{title:{display:true,text:'Time [days]',color:'#607090'},grid:{color:'#232b3a'},ticks:{color:'#607090'}},
-        y:{title:{display:true,text:'Total H₂ [mmol]',color:'#10b981'},grid:{color:'#232b3a'},ticks:{color:'#607090'}}}}});
-
-  renderHeatmap(d,currentHmVar);
+  const [nz,ny]=d.grid.shape_zyx;
+  const depth=document.getElementById('res-depth');
+  const ySlice=document.getElementById('res-y-slice');
+  depth.max=nz-1;depth.value=Math.floor(nz/2);
+  ySlice.max=ny-1;ySlice.value=Math.floor(ny/2);
+  document.getElementById('res-h2-generated').textContent=d.metrics.total_H2_generated_mol.toExponential(3);
+  document.getElementById('res-h2-recovered').textContent=d.metrics.recovered_H2_mol.toExponential(3);
+  document.getElementById('res-peak-biomass').textContent=d.metrics.final_peak_biomass_g_L.toExponential(3);
+  document.getElementById('res-mean-n2').textContent=d.metrics.final_mean_N2_aq_mol_L.toExponential(3);
   renderSnapshot(0);
 }
 
 function setSpatVar(v){
   currentSpatVar=v;
   document.querySelectorAll('[id^="sv-"]').forEach(b=>{b.style.background='var(--border2)';b.style.color='var(--text-dim)';});
-  const m=SPAT_META[v]; document.getElementById('sv-'+v).style.background=m.color; document.getElementById('sv-'+v).style.color='#fff';
-  if(reservoirResult) renderSnapshot(currentSnap);
-}
-
-function setHeatmapVar(v){
-  currentHmVar=v;
-  document.querySelectorAll('[id^="hv-"]').forEach(b=>{b.style.background='var(--border2)';b.style.color='var(--text-dim)';});
-  const colors={cum_H2:'var(--green)',X:'var(--accent)',N2_aq:'var(--accent2)',f_arom:'var(--purple)'};
-  document.getElementById('hv-'+v).style.background=colors[v]||'var(--accent)'; document.getElementById('hv-'+v).style.color='#fff';
-  if(reservoirResult) renderHeatmap(reservoirResult,v);
+  const m=SPAT_META[v];
+  document.getElementById('sv-'+v).style.background=m.color;
+  document.getElementById('sv-'+v).style.color='#fff';
+  document.getElementById('res-variable-title').textContent=`${m.label} [${m.unit}]`;
+  if(reservoirResult) renderReservoirSlices();
 }
 
 function renderSnapshot(idx){
   currentSnap=idx;
   if(!reservoirResult||!reservoirResult.snapshots.length) return;
   const sn=reservoirResult.snapshots[idx];
-  document.getElementById('snap-time-label').textContent=`t = ${sn.t_day.toFixed(1)} d`;
-  const m=SPAT_META[currentSpatVar]; const x=sn.x;
-  const vals=sn[currentSpatVar]||[];
-  destroyChart('res-spat');
-  _charts['res-spat']=new Chart(document.getElementById('res-spat-chart'),{type:'line',
-    data:{datasets:[{label:`${m.label} [${m.unit}]`,data:x.map((xi,i)=>({x:xi,y:vals[i]*m.scale})),
-      borderColor:m.color,backgroundColor:m.color+'22',fill:true,tension:.2,pointRadius:3,pointBackgroundColor:m.color}]},
-    options:{responsive:true,maintainAspectRatio:false,animation:{duration:200},
-      plugins:{legend:{labels:{boxWidth:10,font:{size:10},color:'#607090'}}},
-      scales:{x:{title:{display:true,text:'Distance [m]',color:'#607090'},grid:{color:'#232b3a'},ticks:{color:'#607090'}},
-        y:{title:{display:true,text:`${m.label} [${m.unit}]`,color:m.color},grid:{color:'#232b3a'},ticks:{color:'#607090'}}}}});
+  document.getElementById('snap-time-label').textContent=`t = ${(sn.time_h/24).toFixed(1)} d`;
+  renderReservoirSlices();
 }
 
-function renderHeatmap(d,varKey){
-  const snaps=d.snapshots; if(!snaps.length) return;
-  const canvas=document.getElementById('res-heatmap');
-  const ctx=canvas.getContext('2d');
-  const W=canvas.parentElement.clientWidth||600; const H=260;
-  canvas.width=W; canvas.height=H;
-  const nCols=snaps[0].x.length; const nRows=snaps.length;
-  const cw=W/nCols; const rh=H/nRows;
-  // Find global min/max
-  let mn=Infinity,mx=-Infinity;
-  snaps.forEach(sn=>{const arr=sn[varKey]||[];arr.forEach(v=>{if(v<mn)mn=v;if(v>mx)mx=v;});});
-  const range=mx-mn||1;
-  // Colormaps: viridis-like green-to-yellow
-  const colormap=(t)=>{
-    const r=Math.round(255*Math.min(1,t*2));
-    const g=Math.round(255*Math.min(1,0.5+t*0.5));
-    const b=Math.round(255*Math.max(0,0.8-t*0.8));
-    return`rgb(${r},${g},${b})`;
+function renderReservoirSlices(){
+  if(!reservoirResult)return;
+  const sn=reservoirResult.snapshots[currentSnap];
+  const [nz,ny,nx]=reservoirResult.grid.shape_zyx;
+  const zIndex=parseInt(document.getElementById('res-depth').value);
+  const yIndex=parseInt(document.getElementById('res-y-slice').value);
+  const field=sn[currentSpatVar];
+  const meta=SPAT_META[currentSpatVar];
+  const xy=field[zIndex];
+  const xz=Array.from({length:nz},(_,k)=>Array.from({length:nx},(_,i)=>field[k][yIndex][i]));
+  document.getElementById('res-depth-label').textContent=`Z ${zIndex+1}/${nz}`;
+  document.getElementById('res-y-label').textContent=`Y ${yIndex+1}/${ny}`;
+  document.getElementById('res-xz-sub').textContent=`Y=${reservoirResult.grid.y_centers_m[yIndex].toFixed(1)} m`;
+
+  const paint=(canvasId,rows,title,yAxis)=>{
+    const canvas=document.getElementById(canvasId);
+    const width=canvas.parentElement.clientWidth||500,height=260;
+    canvas.width=width;canvas.height=height;
+    const ctx=canvas.getContext('2d');
+    const rowCount=rows.length,colCount=rows[0].length;
+    const cellW=width/colCount,cellH=height/rowCount;
+    let min=Infinity,max=-Infinity;
+    rows.forEach(row=>row.forEach(value=>{min=Math.min(min,value);max=Math.max(max,value);}));
+    const range=max-min||1;
+    rows.forEach((row,j)=>row.forEach((value,i)=>{
+      const t=(value-min)/range;
+      ctx.fillStyle=`rgb(${Math.round(20+220*t)},${Math.round(45+165*t)},${Math.round(110-95*t)})`;
+      ctx.fillRect(Math.floor(i*cellW),Math.floor(j*cellH),Math.ceil(cellW)+1,Math.ceil(cellH)+1);
+    }));
+    ctx.fillStyle='#e8f0fa';ctx.font='11px IBM Plex Mono,monospace';
+    ctx.fillText(`${title} · ${meta.unit}`,8,16);
+    ctx.fillStyle='#c8d6e8';ctx.fillText(`min ${min.toExponential(2)}  max ${max.toExponential(2)}`,8,height-7);
+    ctx.fillText('X →',width-38,height-7);
+    ctx.save();ctx.translate(10,height/2);ctx.rotate(-Math.PI/2);ctx.fillText(yAxis,0,0);ctx.restore();
   };
-  ctx.clearRect(0,0,W,H);
-  snaps.forEach((sn,row)=>{
-    const arr=sn[varKey]||[];
-    arr.forEach((v,col)=>{
-      const t=(v-mn)/range;
-      ctx.fillStyle=colormap(t);
-      ctx.fillRect(Math.round(col*cw),Math.round(row*rh),Math.ceil(cw)+1,Math.ceil(rh)+1);
-    });
+  paint('res-xy-slice',xy,`XY · Z=${reservoirResult.grid.z_centers_m[zIndex].toFixed(1)} m`,'Y →');
+  paint('res-xz-section',xz,'XZ · selected Y','Depth Z →');
+}
+
+async function runMicrobialTransport(){
+  const btn=document.getElementById('mt-run-btn');
+  btn.disabled=true;btn.textContent='⟳ Running…';setStatus('busy','Microbial transport…');
+  const duration_h=parseFloat(document.getElementById('mt-duration').value)*24;
+  const req={
+    nx:parseInt(document.getElementById('mt-nx').value),
+    ny:parseInt(document.getElementById('mt-ny').value),
+    nz:parseInt(document.getElementById('mt-nz').value),
+    length_x_m:parseFloat(document.getElementById('mt-lx').value),
+    length_y_m:parseFloat(document.getElementById('mt-ly').value),
+    length_z_m:parseFloat(document.getElementById('mt-lz').value),
+    porosity:parseFloat(document.getElementById('c-porosity').value),
+    water_saturation:parseFloat(document.getElementById('mt-sw').value),
+    duration_h,dt_h:6,
+    darcy_velocity_x_m_per_h:parseFloat(document.getElementById('mt-vx').value),
+    darcy_velocity_y_m_per_h:parseFloat(document.getElementById('mt-vy').value),
+    darcy_velocity_z_m_per_h:parseFloat(document.getElementById('mt-vz').value),
+    inoculum_concentration_g_L:parseFloat(document.getElementById('mt-inoculum').value),
+    injection_duration_h:Math.min(72,duration_h),
+    attachment_rate_h:parseFloat(document.getElementById('mt-attach').value),
+    detachment_rate_h:0.001,growth_rate_h:0,decay_rate_h:0.005,
+    dispersion_m2_per_h:0.01,biomass_threshold_g_L:0.001,n_snapshots:8,
+    injection_mode:document.getElementById('mt-mode').value,
+    wag_cycle_h:48,wag_water_fraction:0.5,
+    foam_mobility_reduction_factor:parseFloat(document.getElementById('mt-foam').value),
+  };
+  try{
+    const r=await fetch(API+'/api/microbial-transport/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(req)});
+    if(!r.ok){const e=await r.json();throw new Error(e.detail||r.statusText);}
+    microbialResult=await r.json();renderMicrobialTransport(microbialResult);setStatus('ok','3D microbial transport complete');
+  }catch(e){setStatus('err',e.message);alert('Microbial transport error:\n'+e.message);}
+  finally{btn.disabled=false;btn.textContent='▶ Simulate';}
+}
+
+function renderMicrobialTransport(result){
+  const metrics=result.metrics;
+  document.getElementById('mt-empty').style.display='none';
+  document.getElementById('mt-results').style.display='';
+  document.getElementById('mt-colonized').textContent=metrics.colonized_pore_volume_m3.toPrecision(3);
+  document.getElementById('mt-sweep').textContent=(metrics.biological_sweep_efficiency*100).toFixed(1)+'%';
+  document.getElementById('mt-peak').textContent=metrics.peak_attached_biomass_g_L.toPrecision(3);
+
+  const layer=document.getElementById('mt-layer');
+  layer.max=result.grid.shape_zyx[0]-1;layer.value=0;
+  document.getElementById('mt-layer-count').textContent=`${result.grid.shape_zyx[0]} layers`;
+  renderMicrobialSlices();
+  destroyChart('mt-sweep');
+  _charts['mt-sweep']=new Chart(document.getElementById('mt-sweep-chart'),{
+    type:'line',
+    data:{datasets:[{label:'Biological sweep efficiency',data:result.snapshots.map(s=>({x:s.time_h/24,y:s.biological_sweep_efficiency*100})),borderColor:'#8b5cf6',backgroundColor:'rgba(139,92,246,.12)',fill:true,tension:.2,pointRadius:3}]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{labels:{boxWidth:10,font:{size:10},color:'#607090'}}},
+      scales:{x:{type:'linear',title:{display:true,text:'Time [days]',color:'#607090'},grid:{color:'#232b3a'},ticks:{color:'#607090'}},
+        y:{title:{display:true,text:'Colonized pore volume [%]',color:'#607090'},grid:{color:'#232b3a'},ticks:{color:'#607090'},min:0,max:100}}}
   });
-  // Axis labels
-  ctx.fillStyle='#607090';ctx.font='9px IBM Plex Mono,monospace';
-  ctx.fillText('→ Distance [m]',8,H-6);
-  ctx.save();ctx.translate(10,H/2);ctx.rotate(-Math.PI/2);ctx.fillText('Time →',0,0);ctx.restore();
-  // Colorbar
-  const cbW=12,cbX=W-20,cbH=H-30;
-  for(let i=0;i<cbH;i++){ctx.fillStyle=colormap(1-i/cbH);ctx.fillRect(cbX,15+i,cbW,1);}
-  ctx.fillStyle='#607090';ctx.font='8px IBM Plex Mono';
-  ctx.fillText(mx.toExponential(1),cbX-30,20);
-  ctx.fillText(mn.toExponential(1),cbX-30,H-10);
-  const m=SPAT_META[varKey]; document.getElementById('hm-sub').textContent=`${m.label} [${m.unit}] · cells × snapshots`;
+}
+
+function renderMicrobialSlices(){
+  if(!microbialResult)return;
+  const result=microbialResult;
+  const final=result.snapshots[result.snapshots.length-1];
+  const biomass=final.attached_biomass_g_L;
+  const [nz,ny,nx]=result.grid.shape_zyx;
+  const layer=parseInt(document.getElementById('mt-layer').value);
+  document.getElementById('mt-layer-label').textContent=`Depth ${result.grid.z_centers_m[layer].toFixed(1)} m`;
+
+  const paintSlice=(canvasId,rows,title,reverseRows=false)=>{
+    const canvas=document.getElementById(canvasId);
+    const width=canvas.parentElement.clientWidth||500,height=240;
+    canvas.width=width;canvas.height=height;
+    const ctx=canvas.getContext('2d');
+    const rowCount=rows.length,colCount=rows[0].length;
+    const cellW=width/colCount,cellH=height/rowCount;
+    const max=Math.max(...rows.flat(),1e-30);
+    rows.forEach((row,j)=>{
+      const y=reverseRows?(rowCount-1-j)*cellH:j*cellH;
+      row.forEach((v,i)=>{
+        const t=Math.min(1,v/max);
+        ctx.fillStyle=`rgb(${Math.round(20+220*t)},${Math.round(45+165*t)},${Math.round(110-95*t)})`;
+        ctx.fillRect(Math.floor(i*cellW),Math.floor(y),Math.ceil(cellW)+1,Math.ceil(cellH)+1);
+      });
+    });
+    ctx.fillStyle='#e8f0fa';ctx.font='11px IBM Plex Mono,monospace';
+    ctx.fillText(title,8,16);
+    ctx.fillStyle='#c8d6e8';ctx.fillText('X →',width-38,height-7);
+    ctx.save();ctx.translate(10,height/2);ctx.rotate(-Math.PI/2);ctx.fillText(reverseRows?'Depth ↓':'Y →',0,0);ctx.restore();
+  };
+  paintSlice('mt-xy-slice',biomass[layer],`XY · Z=${result.grid.z_centers_m[layer].toFixed(1)} m`);
+  const midY=Math.floor(ny/2);
+  const xz=Array.from({length:nz},(_,k)=>Array.from({length:nx},(_,i)=>biomass[k][midY][i]));
+  paintSlice('mt-xz-section',xz,`XZ · Y=${result.grid.y_centers_m[midY].toFixed(1)} m`,true);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -801,6 +909,31 @@ async function geoUpload(file){
     if(!r.ok){const e=await r.json();throw new Error(e.detail);}
     geoData=await r.json(); renderGeoData(geoData); setStatus('ok','Geo data loaded');
   }catch(e){setStatus('err',e.message);alert('Geo parse error:\n'+e.message);}
+}
+
+async function geoProjectUpload(files){
+  if(!files||!files.length)return;
+  const resultEl=document.getElementById('geo-project-result');
+  resultEl.style.display='';
+  resultEl.textContent='Importing geological files…';
+  const fd=new FormData();
+  Array.from(files).forEach(file=>fd.append('files',file));
+  try{
+    const r=await fetch(API+'/api/geoscience/ingest',{method:'POST',body:fd});
+    const payload=await r.json();
+    if(!r.ok)throw new Error(payload.detail||r.statusText);
+    resultEl.textContent=[
+      `Imported ${payload.file_count} file(s):`,
+      ...payload.files.map(item=>`${item.kind}: ${item.filename} (${item.row_count||item.cell_count||item.trace_count||item.point_count||0} records/cells)`),
+      ...payload.notes.map(note=>`Note: ${note}`)
+    ].join('\n');
+    setStatus('ok','Geoscience files imported');
+  }catch(e){
+    resultEl.textContent=`Import failed: ${e.message}`;
+    setStatus('err',e.message);
+  }finally{
+    document.getElementById('geo-project-files').value='';
+  }
 }
 
 function renderGeoData(d){
@@ -843,46 +976,10 @@ function renderGeoData(d){
   document.getElementById('geo-tbody').innerHTML=tbody;
 }
 
-function applyGeoToReservoir(){
-  if(!geoData){alert('No geo data loaded');return;}
-  // We'll interpolate fields to the grid cells during the run via the backend
-  // Store the raw arrays and let the backend resample
-  const dep=geoData.data.depth;
-  const n=parseInt(document.getElementById('r-n_cells').value)||20;
-  const domLen=parseFloat(document.getElementById('r-domain').value)||100;
-
-  function interp(arr){
-    if(!arr||!arr.length) return null;
-    const src=dep?dep:Array.from({length:arr.length},(_,i)=>i*domLen/arr.length);
-    const result=[];
-    for(let i=0;i<n;i++){
-      const xi=(i+0.5)*domLen/n;
-      // linear interp
-      let lo=0;
-      for(let j=0;j<src.length-1;j++){if(src[j]<=xi)lo=j;}
-      const x0=src[lo],x1=src[lo+1]||src[lo];
-      const t=x0===x1?0:(xi-x0)/(x1-x0);
-      result.push(arr[lo]+(arr[lo+1]||arr[lo]-arr[lo])*Math.min(1,Math.max(0,t)));
-    }
-    return result;
-  }
-
-  appliedGeoFields={
-    porosity:    interp(geoData.data.porosity),
-    permeability:interp(geoData.data.permeability),
-    hc_ali:      interp(geoData.data.hc_ali),
-    hc_arom:     interp(geoData.data.hc_arom),
-  };
-
-  document.getElementById('res-geo-badge').style.display='';
-  alert(`Geo data applied to Reservoir 1D grid (${n} cells, ${domLen} m).\nSwitch to the Reservoir 1D tab and run.`);
-}
-
 function resetGeo(){
-  geoData=null; appliedGeoFields=null;
+  geoData=null;
   document.getElementById('geo-upload-panel').style.display='';
   document.getElementById('geo-data-panel').style.display='none';
-  document.getElementById('res-geo-badge').style.display='none';
   document.getElementById('geo-file-input').value='';
 }
 

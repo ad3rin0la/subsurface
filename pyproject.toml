@@ -54,6 +54,9 @@ io = [
     "openpyxl>=3.1",
     "pyyaml>=6.0",
 ]
+geoscience = [
+    "segyio>=1.9",
+]
 community = [
     "cobra @ git+https://github.com/opencobra/cobrapy.git@327e9b6a744db452862b70f848e7818dca22641d",
     "python-libsbml>=5.20",
@@ -64,6 +67,7 @@ all = [
     "python-multipart>=0.0.9",
     "openpyxl>=3.1",
     "pyyaml>=6.0",
+    "segyio>=1.9",
     "cobra @ git+https://github.com/opencobra/cobrapy.git@327e9b6a744db452862b70f848e7818dca22641d",
     "python-libsbml>=5.20",
 ]

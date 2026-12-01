@@ -10,7 +10,7 @@ Components modelled:
 """
 
 from dataclasses import dataclass, field
-from typing import Optional, Dict, List
+from typing import Dict, List, Optional, Tuple
 
 
 @dataclass
@@ -43,6 +43,8 @@ class Component:
     MW: float           # g/mol
     volume_shift: float = 0.0   # m³/mol  (Peneloux correction)
     formula: str = ""
+    cas: str = ""
+    property_source: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -130,6 +132,157 @@ COMPONENTS: Dict[str, Component] = {
         formula="NaCl",
     ),
 }
+
+
+# Explicit molecular hydrocarbons for compositional reservoir models.
+# Critical properties and molecular weights are from the NIST Chemistry
+# WebBook; acentric factors are standard literature values. The legacy HC_ali
+# and HC_arom entries above remain only for the historical batch-kinetics API.
+HYDROCARBON_COMPONENT_NAMES: Tuple[str, ...] = (
+    "methane",
+    "ethane",
+    "propane",
+    "n-butane",
+    "n-pentane",
+    "n-hexane",
+    "n-heptane",
+    "n-octane",
+    "benzene",
+    "toluene",
+    "o-xylene",
+    "m-xylene",
+    "p-xylene",
+)
+
+_NIST_WEBBOOK = "https://webbook.nist.gov/cgi/cbook.cgi?ID={}&Mask=4"
+
+_MOLECULAR_HYDROCARBONS = (
+    # name, CAS, Tc [K], Pc [bar], omega, MW [g/mol], formula, NIST ID
+    ("methane", "74-82-8", 190.564, 45.99, 0.01142, 16.043, "CH₄", "C74828"),
+    ("ethane", "74-84-0", 305.322, 48.72, 0.0995, 30.070, "C₂H₆", "C74840"),
+    ("propane", "74-98-6", 369.830, 42.48, 0.1523, 44.097, "C₃H₈", "C74986"),
+    ("n-butane", "106-97-8", 425.12, 37.96, 0.2002, 58.1222, "C₄H₁₀", "C106978"),
+    ("n-pentane", "109-66-0", 469.70, 33.70, 0.2510, 72.149, "C₅H₁₂", "C109660"),
+    ("n-hexane", "110-54-3", 507.60, 30.25, 0.3013, 86.175, "C₆H₁₄", "C110543"),
+    ("n-heptane", "142-82-5", 540.20, 27.40, 0.3490, 100.202, "C₇H₁₆", "C142825"),
+    ("n-octane", "111-65-9", 568.70, 24.90, 0.3990, 114.229, "C₈H₁₈", "C111659"),
+    ("benzene", "71-43-2", 562.02, 48.95, 0.2120, 78.114, "C₆H₆", "C71432"),
+    ("toluene", "108-88-3", 591.75, 41.06, 0.2640, 92.1384, "C₇H₈", "C108883"),
+    ("o-xylene", "95-47-6", 630.30, 37.30, 0.3110, 106.165, "C₈H₁₀", "C95476"),
+    ("m-xylene", "108-38-3", 617.00, 35.40, 0.3260, 106.165, "C₈H₁₀", "C108383"),
+    ("p-xylene", "106-42-3", 616.20, 35.10, 0.3240, 106.165, "C₈H₁₀", "C106423"),
+)
+
+for (
+    _name,
+    _cas,
+    _tc,
+    _pc_bar,
+    _omega,
+    _mw,
+    _formula,
+    _nist_id,
+) in _MOLECULAR_HYDROCARBONS:
+    COMPONENTS[_name] = Component(
+        name=_name,
+        Tc=_tc,
+        Pc=_pc_bar * 1.0e5,
+        omega=_omega,
+        MW=_mw,
+        formula=_formula,
+        cas=_cas,
+        property_source=_NIST_WEBBOOK.format(_nist_id),
+    )
+
+
+# ChemSep PR interaction parameters are used where available. AGA/ISO
+# natural-gas parameters provide the N2/light-hydrocarbon fallback. Pairs
+# absent from both sources are deliberately reported as uncalibrated; a
+# zero-valued fallback is a model assumption, not measured PVT data.
+_CHEMSEP_PR_KIJ = {
+    ("CO2", "N2"): -0.0122,
+    ("H2", "N2"): 0.0711,
+    ("H2", "CO2"): -0.1622,
+    ("methane", "N2"): 0.0289,
+    ("ethane", "N2"): 0.0533,
+    ("ethane", "methane"): -0.0059,
+    ("propane", "N2"): 0.0878,
+    ("propane", "methane"): 0.0119,
+    ("propane", "ethane"): 0.0011,
+    ("n-butane", "N2"): 0.0711,
+    ("n-butane", "CO2"): 0.1352,
+    ("n-butane", "H2"): -0.3970,
+    ("n-pentane", "N2"): 0.1000,
+    ("n-pentane", "CO2"): 0.1252,
+    ("n-pentane", "n-butane"): 0.0174,
+    ("n-hexane", "N2"): 0.1496,
+    ("n-hexane", "CO2"): 0.1100,
+    ("n-hexane", "H2"): -0.0300,
+    ("n-hexane", "n-butane"): -0.0056,
+    ("n-heptane", "N2"): 0.1441,
+    ("n-heptane", "CO2"): 0.1000,
+    ("n-heptane", "n-butane"): 0.0033,
+    ("n-heptane", "n-pentane"): 0.0074,
+    ("n-heptane", "n-hexane"): -0.0078,
+    ("n-octane", "N2"): -0.4000,
+    ("n-octane", "n-butane"): 0.0074,
+    ("n-octane", "n-pentane"): 0.0,
+    ("benzene", "N2"): 0.1641,
+    ("benzene", "methane"): 0.0807,
+    ("benzene", "ethane"): 0.0322,
+    ("benzene", "propane"): 0.0233,
+    ("toluene", "CO2"): 0.1056,
+    ("toluene", "H2"): -0.5100,
+}
+
+# AGA/ISO natural-gas PR matrix values where the ChemSep table has no entry.
+_AGA_N2_HC_KIJ = {
+    "n-butane": 0.080,
+    "n-pentane": 0.092,
+    "n-hexane": 0.080,
+    "n-heptane": 0.080,
+    "n-octane": 0.080,
+}
+
+
+def pr_binary_interaction_matrix(
+    component_names: List[str],
+    *,
+    require_complete: bool = False,
+):
+    """Return a symmetric PR ``kij`` matrix and uncalibrated pair list.
+
+    ChemSep PR values take precedence. AGA/ISO values fill available
+    nitrogen/alkane pairs. All other missing pairs use the conventional zero
+    interaction assumption and are returned so callers can surface that
+    uncertainty or reject the matrix with ``require_complete=True``.
+    """
+    import numpy as np
+
+    matrix = np.zeros((len(component_names), len(component_names)), dtype=float)
+    missing = []
+    for i, first in enumerate(component_names):
+        if first not in COMPONENTS:
+            raise KeyError(f"Unknown EOS component {first!r}.")
+        for j in range(i):
+            second = component_names[j]
+            pair = (first, second)
+            reverse_pair = (second, first)
+            value = _CHEMSEP_PR_KIJ.get(pair, _CHEMSEP_PR_KIJ.get(reverse_pair))
+            if value is None:
+                if "N2" in pair:
+                    hydrocarbon = second if first == "N2" else first
+                    value = _AGA_N2_HC_KIJ.get(hydrocarbon)
+            if value is None:
+                missing.append(tuple(sorted(pair)))
+                continue
+            matrix[i, j] = matrix[j, i] = value
+    if require_complete and missing:
+        raise ValueError(
+            "PR binary interaction data are unavailable for: "
+            + ", ".join(f"{first}/{second}" for first, second in missing)
+        )
+    return matrix, tuple(missing)
 
 
 class ComponentSystem:

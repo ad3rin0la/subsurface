@@ -458,6 +458,61 @@ Optional `cardinal_temperatures_c` and `ammonia_response` fields activate
 temperature selection and NH3-dependent ATP-maintenance or MCR bounds. These
 adjustments are clipped to each source model's native reaction bounds.
 
+### Fracture–matrix reactions and production economics
+
+`simulate_fracture_matrix` advances dissolved solutes in fixed water volumes.
+Prescribe water flow along fractures in L/h and matrix–fracture exchange
+conductance in L/h. Injection, production, and fracture flow must balance in
+each compartment. Each step transports solutes, equilibrates the enabled mineral
+assemblage, then solves the local community FBA problem. Biomass stays in its
+assigned cell. Decrease `dt_h` to check sensitivity to this splitting order.
+
+The following closed-inventory H₂ recovery example uses illustrative volumes,
+rates, a concentration-product Ksp, and economic assumptions.
+
+```python
+from n2bio import simulate_fracture_matrix
+from n2bio.economics import EconomicTerms, ProductionCase, evaluate_project
+from n2bio.fba import ReservoirCellState
+from n2bio.geochemistry.minerals import BinaryMineral
+from n2bio.simulation.fracture_matrix import ExchangeLink, FractureFlow, WaterBoundary
+
+empty = ReservoirCellState({}, {})
+history = simulate_fracture_matrix(
+    cells={"rock": ReservoirCellState({"H2_aq": 0.001}, {}),
+           "inlet": empty, "outlet": empty},
+    water_l={"rock": 10, "inlet": 1, "outlet": 1},
+    links=[ExchangeLink("rock", "inlet", conductance_l_h=0.5)],
+    fracture_flows=[FractureFlow("inlet", "outlet", rate_l_h=1)],
+    wells={"inlet": WaterBoundary(inflow_l_h=1, outflow_l_h=0, feed_mol_l={}),
+           "outlet": WaterBoundary(inflow_l_h=0, outflow_l_h=1, feed_mol_l={})},
+    minerals=[BinaryMineral("calcite", "Ca_aq", "CO3_aq", ksp=1e-6)],
+    solid_mol={"rock": {"calcite": 0.002}},
+    dt_h=0.25, steps=96,
+)
+recovered_mol = history["snapshots"][-1]["recovered_H2_mol"]
+assert 0 < recovered_mol < 0.01
+economics = evaluate_project(ProductionCase(history, EconomicTerms(h2_usd_kg=3.0)))
+```
+
+To enable FBA, pass `community=load_species_manifest(path)` and supply
+biomass under the manifest organism IDs in the relevant cells. Use `H2_aq`
+for a mapped dissolved-hydrogen exchange. Mineral definitions use free-ion
+concentrations, one mole of each ion per mole of solid, and a user-supplied
+effective Ksp. A zero initial solid amount permits precipitation. Competing
+phases can share ions. Temperature, pH and the optional ammonia-response input
+are prescribed. Salinity-dependent activities, porosity feedback and
+pressure-calculated fracture flows remain outside this compartment model.
+
+`evaluate_project` also accepts the snapshots from `simulate_reservoir_3d`
+through `ProductionCase`. Revenue uses changes in cumulative recovered H₂.
+Set the sales fraction, processing cost per recovered kg, hourly operating
+cost, initial capital and effective annual discount rate in `EconomicTerms`.
+Incremental oil barrels and additional costs can be supplied per interval.
+`rank_projects(cases, capital_budget_usd=...)` compares supplied cases on the
+same time horizon and returns eligible case names and NPVs in descending
+order. Include a zero-investment case when deferral is an option.
+
 ### Reduced four-guild demonstration
 
 The `fba` subpackage adds constraint-based stoichiometric modelling of the full

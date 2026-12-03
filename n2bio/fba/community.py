@@ -502,13 +502,14 @@ def simulate_dynamic_community(
     volume: float = 1.0,
 ) -> DynamicCommunityResult:
     """Euler dynamic FBA for a fixed-composition community and finite pools."""
-    if t_end <= 0 or dt <= 0 or volume <= 0:
+    if any(not np.isfinite(x) or x <= 0 for x in (t_end, dt, volume)):
         raise ValueError("t_end, dt, and volume must be positive")
     if community.growth_variable_name is None:
         raise ValueError(
             "Dynamic community FBA requires a model built with fixed_abundances"
         )
-    times = np.arange(0.0, t_end + 0.5 * dt, dt)
+    starts = np.arange(0.0, t_end, dt)
+    times = np.append(starts[starts < t_end], t_end)
     pools = {key: np.zeros(times.size) for key in initial_pools}
     biomass = {key: np.zeros(times.size) for key in community.biomass_reactions}
     for key, value in initial_pools.items():
@@ -529,7 +530,7 @@ def simulate_dynamic_community(
             )
 
     statuses = []
-    for index in range(times.size - 1):
+    for index, step_dt in enumerate(np.diff(times)):
         step_model = community.model.copy()
         total_biomass = sum(biomass[key][index] for key in biomass)
         for metabolite, exchange_id in community.environment_exchanges.items():
@@ -538,7 +539,7 @@ def simulate_dynamic_community(
                 if total_biomass > 0:
                     exchange.lower_bound = max(
                         exchange.lower_bound,
-                        -pools[metabolite][index] * volume / (dt * total_biomass),
+                        -pools[metabolite][index] * volume / (step_dt * total_biomass),
                     )
                 else:
                     exchange.lower_bound = 0.0
@@ -563,11 +564,11 @@ def simulate_dynamic_community(
             exchange_flux = solution.shared_exchange_fluxes.get(metabolite, 0.0)
             values[index + 1] = max(
                 0.0,
-                values[index] + exchange_flux * total_biomass * dt / volume,
+                values[index] + exchange_flux * total_biomass * step_dt / volume,
             )
         for organism_id, values in biomass.items():
             growth_rate = solution.objective_value
-            values[index + 1] = values[index] * np.exp(growth_rate * dt)
+            values[index + 1] = values[index] * (1.0 + growth_rate * step_dt)
 
     return DynamicCommunityResult(times, pools, biomass, tuple(statuses))
 

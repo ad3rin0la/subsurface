@@ -53,6 +53,7 @@ from .simulation.state import BiologicalState
 from .simulation.lifecycle import LifecyclePhase, LifecycleClassifier
 from .simulation.solver import N2BioBatchSolver
 from .simulation.reservoir_3d import simulate_reservoir_3d
+from .simulation.fracture_matrix import simulate_fracture_matrix
 from .simulation.compositional_3d import simulate_compositional_reservoir_3d
 
 # ---- Convenience high-level class ----
@@ -210,6 +211,7 @@ __all__ = [
     "N2BioBatchSolver",
     "simulate_reservoir_3d",
     "simulate_compositional_reservoir_3d",
+    "simulate_fracture_matrix",
     "PengRobinsonEOS",
     "MixturePREOS",
     "N2Solubility",

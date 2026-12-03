@@ -203,10 +203,12 @@ def test_dynamic_fba_updates_finite_pool_without_overdraw():
         community,
         initial_pools={"glucose": 0.2, "acetate": 0.0},
         initial_biomass={"producer": 0.1},
-        t_end=2.0,
+        t_end=1.1,
         dt=0.25,
     )
 
+    assert result.times[-1] == pytest.approx(1.1)
+    assert result.biomass["producer"] - 0.1 == pytest.approx(0.2 - result.pools["glucose"])
     assert np.all(result.pools["glucose"] >= 0.0)
     assert result.pools["glucose"][-1] < result.pools["glucose"][0]
     assert result.pools["acetate"][-1] > 0.0

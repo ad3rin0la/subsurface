@@ -224,7 +224,7 @@ def solve_reservoir_cell(
     dt_hours: float,
 ) -> ReservoirCellResult:
     """Advance one well-mixed cell using a joint, finite-inventory FBA solve."""
-    if dt_hours <= 0:
+    if not np.isfinite(dt_hours) or dt_hours <= 0:
         raise ValueError("dt_hours must be positive")
     if len(configurations) != len(organisms):
         raise ValueError("Configurations and organisms must have equal length")
@@ -291,7 +291,8 @@ def solve_reservoir_cell(
     for solute, rate in solute_rates.items():
         next_solutes[solute] = max(0.0, next_solutes.get(solute, 0.0) + rate * dt_hours)
     growth_rate = solution.objective_value
-    factor = float(np.exp(growth_rate * dt_hours))
+    # Exchange and biomass fluxes both use the biomass at the start of the step.
+    factor = 1.0 + growth_rate * dt_hours
     next_mobile = {key: value * factor for key, value in mobile.items()}
     next_attached = {key: value * factor for key, value in attached.items()}
     next_state = ReservoirCellState(

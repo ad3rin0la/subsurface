@@ -16,6 +16,7 @@ from .state import BiologicalState
 from .lifecycle import LifecyclePhase, LifecycleClassifier
 from .solver import N2BioBatchSolver
 from .reservoir_3d import simulate_reservoir_3d
+from .fracture_matrix import simulate_fracture_matrix
 from .compositional_3d import simulate_compositional_reservoir_3d
 
 __all__ = [
@@ -25,4 +26,5 @@ __all__ = [
     "N2BioBatchSolver",
     "simulate_reservoir_3d",
     "simulate_compositional_reservoir_3d",
+    "simulate_fracture_matrix",
 ]

@@ -65,10 +65,11 @@ def _consumer(organism_id="consumer", substrate="ac_e"):
     return _organism(model, organism_id, biomass.id)
 
 
-def test_sbml_round_trip_records_model_metadata(tmp_path):
+@pytest.mark.parametrize("extension", [".xml", ".xml.gz"])
+def test_sbml_round_trip_records_model_metadata(tmp_path, extension):
     source = _producer().model
     source.reactions.BIOMASS_PRODUCER.gene_reaction_rule = "gene_a and gene_b"
-    sbml = tmp_path / "producer.xml"
+    sbml = tmp_path / ("producer" + extension)
     cobra.io.write_sbml_model(source, str(sbml))
 
     loaded = load_sbml_organism(sbml, organism_id="p", validate=False)
@@ -213,3 +214,21 @@ def test_dynamic_fba_updates_finite_pool_without_overdraw():
     assert result.pools["glucose"][-1] < result.pools["glucose"][0]
     assert result.pools["acetate"][-1] > 0.0
     assert result.biomass["producer"][-1] > result.biomass["producer"][0]
+
+
+def test_carveme_prefixed_extracellular_compartment():
+    producer = _producer()
+    consumer = _consumer()
+    for loaded in (producer, consumer):
+        for metabolite in loaded.model.metabolites:
+            if metabolite.compartment == "e":
+                metabolite.compartment = "C_e"
+    community = build_community_model(
+        [producer, consumer],
+        medium={"glc": (-1, 1000), "acetate": (0, 1000)},
+    )
+    assert set(community.shared_metabolites) == {"glc", "acetate"}
+    solution = solve_community(community)
+    assert solution.status == "optimal"
+    assert solution.organism_growth["producer"] == pytest.approx(1.0)
+    assert solution.organism_growth["consumer"] == pytest.approx(1.0)

@@ -1,0 +1,22 @@
+Validation performed 2026-12-24 using Python 3.12 / COBRApy 0.32.1 / libSBML 5.22.0.
+
+Filicudi MAG-derived drafts: 12/12 load and validate with zero reported
+SBML/COBRA errors or warnings. 12/12 LP optimal with permissive source bounds;
+12/12 zero biomass with exchange uptake closed (numerical tolerance).
+Reaction counts: 2,662–3,507; gene counts: 621–1,472.
+Internal reaction balance flags (466–664 per draft) require curation.
+See filicudi/manifest.csv; not a chemical-balance or reservoir-kinetics certificate.
+
+Community regression tests: 10 passed, one expected infeasibility warning.
+Real GEM smoke test: Clostridium beijerinckii + Novosphingobium sp.
+Artificial anoxic rich medium, not a real reservoir:
+Status: optimal
+Members: 2
+Reactions: 6,076
+Shared metabolites: 424
+Software-only objective: 51.231345386361184
+
+Reference model iMTD22IC: source objective 12.05870943309514;
+adapted (internal biomass sink) objective 12.058709433095233;
+both independently parse/validate, no reported error.
+The reference is not yet harmonized with the Filicudi community.

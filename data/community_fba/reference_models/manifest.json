@@ -1,0 +1,42 @@
+{
+  "model_id": "MODEL2211290001",
+  "species": "Methanothermobacter thermautotrophicus \u0394H",
+  "matching_hidalgo_mag_ids": [
+    "MAG9",
+    "MAG59"
+  ],
+  "relationship": "same-species reference, no strain identity established",
+  "license": "CC0 per BioStudies record",
+  "source_url": "https://www.ebi.ac.uk/biostudies/studies/MODEL2211290001",
+  "download_url": "https://ftp.ebi.ac.uk/biostudies/fire/MODEL/001/MODEL2211290001/Files/working/aaj/MODEL2211290001/7/Casini2022_iMTD22IC_unbound.xml",
+  "original_file": "MODEL2211290001_iMTD22IC_original.xml.gz",
+  "original_sha256": "02195ade028e2ed2a7832079fe5133f22cb43856cf29c745d19d18a6dc071b85",
+  "community_file": "iMTD22IC_community.xml.gz",
+  "community_sha256": "e766928c54047e259a32ae3a19ce6b69b32db67b2c87c497d49ccde79daf8fbb",
+  "source_default_growth": 12.05870943309514,
+  "adapted_default_growth": 12.058709433095233,
+  "source_reactions": 619,
+  "adapted_reactions": 617,
+  "adapted_metabolites": 553,
+  "adapted_genes": 526,
+  "source_validation": {
+    "SBML_FATAL": 0,
+    "SBML_ERROR": 0,
+    "SBML_SCHEMA_ERROR": 0,
+    "SBML_WARNING": 0,
+    "COBRA_FATAL": 0,
+    "COBRA_ERROR": 0,
+    "COBRA_WARNING": 0,
+    "COBRA_CHECK": 0
+  },
+  "adapted_validation": {
+    "SBML_FATAL": 0,
+    "SBML_ERROR": 0,
+    "SBML_SCHEMA_ERROR": 0,
+    "SBML_WARNING": 0,
+    "COBRA_FATAL": 0,
+    "COBRA_ERROR": 0,
+    "COBRA_WARNING": 0,
+    "COBRA_CHECK": 0
+  }
+}

@@ -1,0 +1,16 @@
+Organism,Sample_ID (in study),Completeness (%),Contamination (%),Size (bp),BioSample accessions,assembly_accession,model_status
+Xanthomonas campestris,Lundin3,99.64,0.0,"4,831,325",SAMN43175133,GCA_041424255.1,draft SBML available
+Aerococcus urinaeequi,Lundin3,96.66,0.9,"1,905,042",SAMN43175134,GCA_041424315.1,draft SBML available
+Corynebacterium casei,Lundin3,98.24,0.66,"2,853,104",SAMN43175135,,no downloadable assembly found in NCBI assembly/nuccore queries
+Xanthomonas campestris,Lundin1,69.28,1.23,"3,301,568",SAMN43175136,GCA_041424335.1,draft SBML available
+Variovorax sp.,Lundin1,98.11,2.49,"4,248,247",SAMN43175137,GCA_041424275.1,draft SBML available
+Tardiphaga sp.,Lundin1,98.66,2.71,"6,919,720",SAMN43175138,GCA_041424195.1,draft SBML available
+Sphingomonas echinoides,Lundin1,84.52,3.25,"3,523,677",SAMN43175139,,no downloadable assembly found in NCBI assembly/nuccore queries
+U87765 sp.,Lundin1,87.38,4.83,"7,881,266",SAMN43175140,GCA_041424235.1,draft SBML available
+Novosphingobium sp002336885,Lundin1,97.54,1.99,"3,676,683",SAMN43175141,GCA_041424155.1,draft SBML available
+Mucilaginibacter inviolabilis,Lundin1,76.02,2.58,"4,469,932",SAMN43175142,GCA_041424175.1,draft SBML available
+Polaromonas sp.,Lundin1,99.84,2.94,"6,426,558",SAMN43175143,GCA_041424215.1,draft SBML available
+Aerococcus urinaeequi,Lundin1,94.72,2.95,"1,976,569",SAMN43175144,GCA_041424075.1,draft SBML available
+Corynebacterium casei,Lundin1,77.23,4.15,"2,006,488",SAMN43175145,,no downloadable assembly found in NCBI assembly/nuccore queries
+Clostridium beijerinckii,Lundin1,89.81,0.81,"4,932,877",SAMN43175146,GCA_041424115.1,draft SBML available
+Sediminibacterium sp.,Lundin1,88.99,2.79,"3,405,841",SAMN43175147,GCA_041424135.1,draft SBML available

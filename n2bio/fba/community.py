@@ -20,7 +20,7 @@ FluxBounds = Tuple[float, float]
 
 
 DEFAULT_EXTRACELLULAR_COMPARTMENTS = frozenset(
-    {"e", "e0", "extra", "extracellular", "external"}
+    {"e", "e0", "C_e", "C_e0", "extra", "extracellular", "external"}
 )
 
 # Common BiGG-style aliases. Callers can extend or replace these per project.
@@ -174,7 +174,10 @@ def load_organism(
     if not source.is_file():
         raise FileNotFoundError(source)
 
-    detected_format = (model_format or source.suffix.lstrip(".")).lower()
+    # COBRApy and libSBML support gzip-compressed SBML files directly.
+    suffixes = source.suffixes
+    extension = suffixes[-2] if len(suffixes) >= 2 and suffixes[-1].lower() == ".gz" else source.suffix
+    detected_format = (model_format or extension.lstrip(".")).lower()
     if detected_format == "json":
         model = cobra.io.load_json_model(str(source))
         warnings = []

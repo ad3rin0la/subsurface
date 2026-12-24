@@ -84,3 +84,73 @@ print(report)
 ## Reproducible 16-component benchmark
 
 Run `PYTHONPATH=. python examples/scaling_benchmark.py --cells 10000 100000` to print JSON including timings, component balance, pressure span and unique LP solves. This exercises sixteen transported components and eight distinct toy FBA LPs, and is **not** a full multicomponent nonlinear EOS or a validated genome-scale metabolic benchmark.
+
+## Adaptive conservative source/EOS coupling
+
+`n2bio.scaling.AdaptiveEOSCoupler` wraps
+`ReflashingCompositionalTransport` for a **closed-boundary**, isothermal
+simulation. A caller supplies an existing source model (not a new FBA model)
+and explicit element matrices in mol element/mol fluid component and
+mol element/g dry biomass. The callback receives the current inventories,
+freshly flashed aqueous component moles and trial timestep. Its net rates
+must conserve every declared element per cell across fluid, species-specific
+biomass and a separate retained-material ledger. The integrator rejects
+nonconservative rates, negative inventories and net uptake exceeding the
+available aqueous inventory rather than clipping those sources.
+
+The driver reuses the native phase split and sparse transport, estimates local
+temporal error by comparing a full step to two half steps (including aqueous
+volume), accepts the finer result, and restores phase/water state on rejection.
+A failing call restores the starting internal flow state. The callback must
+be deterministic and must not have side effects. The biomass/retained pools
+are immobile here; any decay products must be supplied by the callback.
+The caller is responsible for complete element matrices (including any other
+tracked pools), correct rate units and physical source provenance. A net uptake
+check does not constrain gross simultaneous uptake/secretion by individual
+organisms.
+
+### Measured smoke benchmarks (Python 3.12, NumPy 2.3.5, SciPy 1.17.0)
+
+Run: `PYTHONPATH=. OPENBLAS_NUM_THREADS=1 python examples/coupled_benchmark.py`.
+
+| Metric | 10,000 cells | 100,000 cells |
+|---|---:|---:|
+| Grid (z,y,x) | 10×20×50 | 20×50×100 |
+| Initial distinct fluid/EOS states | 8 | 8 |
+| Setup, seconds | 0.422 | 0.851 |
+| Coupled advance, seconds | 27.536 | 69.453 |
+| Simulated duration, hours | 0.1 | 0.1 |
+| Accepted/rejected macrosteps | 5 / 3 | 5 / 3 |
+| Max relative declared tracer ledger residual | 3.29e-16 | 2.63e-16 |
+| Max absolute component balance, mol | 5.14e-11 | 2.98e-9 |
+| Max accepted-trial relative pore-volume error | 0 | 0 |
+
+These runs contain spatial variation in permeability, porosity, fluid
+composition, and two synthetic immobile biomass inventories. The pressure is
+uniform; Darcy flux and fluid source rates are zero. The synthetic decay ledger
+is NOT a biological experiment, genome-scale FBA, or a complete chemical
+element matrix. The 240 counted transport flash evaluations per run exclude
+rejected trials and the extra source-state flashes. Exact-state reuse is
+substantial; this is not a 100k distinct-state flowing reservoir benchmark.
+Timings are wall-clock measurements on the local execution environment with no
+hardware normalization. A small native EOS test separately exercises changing
+aqueous composition and reflash; another test exercises nonzero pressure-driven
+transport using the artificial flash fixture.
+
+### Verification and gaps
+
+The local environment lacks cvxpy and COBRApy, so the standard package imports
+and full regression suite could not run. Focused tests were executed with
+ordinary Python namespace imports pointing to the actual checked-out numerical
+modules, bypassing only the eager top-level and simulation/FBA package
+initializers; no numerical module was mocked by that harness. The normal CI
+suite imports the package and includes the new tests automatically.
+
+This is a source-model interface, not a direct adapter for `community.py`,
+`cell.py`, or `scalable.py`. It does **not** remove the legacy fully implicit
+64-cell limit, solve simultaneous pressure/volume closure, implement well
+operations, transport microbial species, or calibrate source kinetics. EOS
+volume-closure failures cause timestep reduction, not pressure correction.
+A heterogeneous flowing 100k distinct-state EOS/FBA benchmark, validated
+biological source mapping, and coupled pressure-volume nonlinear solve remain
+open development work.

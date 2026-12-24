@@ -4,3 +4,6 @@ __all__ = ['PhaseState', 'SparseCompositionalTransport', 'partition_from_flash']
 
 from .eos import ReflashingCompositionalTransport, EOSDiagnostics
 __all__ += ['ReflashingCompositionalTransport', 'EOSDiagnostics']
+
+from .coupled import AdaptiveEOSCoupler, CoupledState, ExchangeRates
+__all__ += ['AdaptiveEOSCoupler', 'CoupledState', 'ExchangeRates']

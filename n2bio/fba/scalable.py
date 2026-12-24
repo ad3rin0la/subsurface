@@ -1,0 +1,189 @@
+"""Batch genome-scale FBA without per-reservoir-cell COBRA model copies.
+
+Compile *all* optlang linear constraints, including community abundance and
+custom maintenance constraints, to one SciPy/HiGHS sparse LP. Reservoir cells
+share the same stoichiometric/operator structure; only extracellular uptake
+RHS differs. Exact duplicate RHS vectors are solved once, with full residual
+certificates on every unique LP. No approximate clustering is done.
+
+This is an alternative batch optimization backend for ``CommunityModel``;
+COBRApy/SBML remain the metabolic source of truth.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Mapping, Optional, Sequence
+
+import numpy as np
+from scipy.optimize import linprog
+from scipy.sparse import csr_matrix, vstack
+
+
+@dataclass(frozen=True)
+class LPTemplate:
+    c: np.ndarray                       # maximize c @ x
+    bounds: tuple                      # SciPy list of (lower, upper)
+    eq: csr_matrix
+    rhs_eq: np.ndarray
+    ub: csr_matrix
+    rhs_ub: np.ndarray
+    exchange_rows: csr_matrix          # rows compute net exported mol/(gDW*h)
+    exchange_names: tuple
+    growth_rows: csr_matrix            # rows compute per-species growth flux
+    growth_names: tuple
+
+
+def _matrix_from_coefficients(expressions, variables):
+    """Compile the coefficient dictionaries of optlang linear constraints."""
+    ids = {v.name: i for i, v in enumerate(variables)}
+    rows, cols, vals = [], [], []
+    for row, expr in enumerate(expressions):
+        # Modern optlang exposes this on Constraint and Objective objects.
+        coefficients = expr.get_linear_coefficients(variables)
+        for variable, coefficient in coefficients.items():
+            value = float(coefficient)
+            if value:
+                rows.append(row)
+                cols.append(ids[variable.name])
+                vals.append(value)
+        # A nonlinear objective/constraint is not an FBA LP. Fail closed.
+        if getattr(expr, 'is_Linear', True) is False:
+            raise ValueError('nonlinear optlang expression is not supported')
+    return csr_matrix((vals, (rows, cols)), shape=(len(expressions), len(variables)))
+
+
+def compile_community_lp(community) -> LPTemplate:
+    """Compile an existing n2bio.fba.community.CommunityModel (no model copy)."""
+    model = community.model
+    variables = list(model.variables)
+    indices = {variable.name: index for index, variable in enumerate(variables)}
+    objective = _matrix_from_coefficients([model.objective], variables).toarray()[0]
+    if model.objective.direction == 'min':
+        objective = -objective
+    constraints = list(model.constraints)
+    linear = _matrix_from_coefficients(constraints, variables)
+    eq_rows, up_rows, up_rhs, eq_rhs = [], [], [], []
+    for index, constraint in enumerate(constraints):
+        lower, upper = constraint.lb, constraint.ub
+        if lower is not None and upper is not None and float(lower) == float(upper):
+            eq_rows.append(index)
+            eq_rhs.append(float(upper))
+        else:
+            if upper is not None:
+                up_rows.append(linear.getrow(index))
+                up_rhs.append(float(upper))
+            if lower is not None:
+                up_rows.append(-linear.getrow(index))
+                up_rhs.append(-float(lower))
+    exchange_rows = []
+    for name, reaction_id in community.environment_exchanges.items():
+        reaction = model.reactions.get_by_id(reaction_id)
+        forward = indices[reaction.forward_variable.name]
+        reverse = indices[reaction.reverse_variable.name]
+        exchange_rows.append(csr_matrix(([1., -1.], ([0, 0], [forward, reverse])), shape=(1, len(variables))))
+    growth_rows = []
+    for name, reaction_id in community.biomass_reactions.items():
+        reaction = model.reactions.get_by_id(reaction_id)
+        forward = indices[reaction.forward_variable.name]
+        reverse = indices[reaction.reverse_variable.name]
+        growth_rows.append(csr_matrix(([1., -1.], ([0, 0], [forward, reverse])), shape=(1, len(variables))))
+    def stack(items):
+        return vstack(items, format='csr') if items else csr_matrix((0, len(variables)))
+    return LPTemplate(
+        c=np.asarray(objective, float),
+        bounds=tuple((float(v.lb) if v.lb is not None else None,
+                      float(v.ub) if v.ub is not None else None) for v in variables),
+        eq=linear[eq_rows].tocsr() if eq_rows else stack([]),
+        rhs_eq=np.asarray(eq_rhs),
+        ub=stack(up_rows), rhs_ub=np.asarray(up_rhs),
+        exchange_rows=stack(exchange_rows),
+        exchange_names=tuple(community.environment_exchanges),
+        growth_rows=stack(growth_rows),
+        growth_names=tuple(community.biomass_reactions),
+    )
+
+
+@dataclass(frozen=True)
+class BatchFBAResult:
+    status: np.ndarray
+    objectives: np.ndarray
+    exchange_fluxes: np.ndarray
+    growth_fluxes: np.ndarray
+    unique_lps: int
+    max_equality_residual: float
+    max_inequality_violation: float
+    max_negative_inventory: float
+
+
+class ScalableCommunityFBA:
+    def __init__(self, template: LPTemplate):
+        self.lp = template
+        n = len(template.c)
+        if template.eq.shape[1] != n or template.ub.shape[1] != n or template.exchange_rows.shape != (len(template.exchange_names), n) or template.growth_rows.shape[1] != n:
+            raise ValueError('LP dimensions are inconsistent')
+
+    @classmethod
+    def from_community(cls, community):
+        return cls(compile_community_lp(community))
+
+    def solve_cells(self, concentrations_mol_l, biomass_gdw_l, dt_h, *, max_unique=10000):
+        """Run FBA for many reservoir cells without allocating per-cell LP models.
+
+        ``concentrations_mol_l``: [n_exchanges, n_cells], order given by
+        ``template.exchange_names``. ``biomass_gdw_l``: [n_cells]. A zero
+        biomass cell returns zero exchange and growth, without invoking LP.
+        Species biomass ratios remain those used to compile the community;
+        rebuild the template when community abundance constraints change.
+        """
+        conc = np.asarray(concentrations_mol_l, float)
+        biomass = np.asarray(biomass_gdw_l, float).ravel()
+        if conc.ndim != 2 or conc.shape != (len(self.lp.exchange_names), biomass.size):
+            raise ValueError('concentrations must be [exchange, cell]')
+        if (np.any(conc < 0) or np.any(biomass < 0) or not np.isfinite(conc).all()
+            or not np.isfinite(biomass).all() or dt_h <= 0):
+            raise ValueError('concentrations, biomass and dt must be nonnegative and finite')
+        ncell = biomass.size
+        ne = len(self.lp.exchange_names)
+        ng = len(self.lp.growth_names)
+        result_status = np.full(ncell, 'inactive', dtype='<U16')
+        objective = np.zeros(ncell)
+        exchanges = np.zeros((ne, ncell))
+        growth = np.zeros((ng, ncell))
+        active = np.flatnonzero(biomass > 0)
+        if not len(active):
+            return BatchFBAResult(result_status, objective, exchanges, growth, 0, 0., 0., 0.)
+        # -v_EX <= available * 1000 / (dt * gDW/L), for net-export positive.
+        limits = (conc[:, active] * (1000.0/dt_h) / biomass[None, active]).T
+        if not np.isfinite(limits).all():
+            raise ValueError('invalid uptake limits (overflow)')
+        unique, reverse = np.unique(limits, axis=0, return_inverse=True)
+        if len(unique) > max_unique:
+            raise RuntimeError(f'{len(unique)} unique FBA environments exceed max_unique={max_unique}; '
+                               'use domain decomposition, parameter clustering with certificates, '
+                               'or increase the explicit solve budget')
+        inequalities = vstack((self.lp.ub, -self.lp.exchange_rows), format='csr')
+        maxeq = maxineq = maxneg = 0.
+        for index, bound_vector in enumerate(unique):
+            rhs_ub = np.concatenate((self.lp.rhs_ub, bound_vector))
+            solved = linprog(-self.lp.c, A_ub=inequalities if inequalities.shape[0] else None,
+                             b_ub=rhs_ub if inequalities.shape[0] else None,
+                             A_eq=self.lp.eq if self.lp.eq.shape[0] else None,
+                             b_eq=self.lp.rhs_eq if self.lp.eq.shape[0] else None,
+                             bounds=self.lp.bounds, method='highs')
+            which = active[reverse == index]
+            if not solved.success:
+                result_status[which] = 'infeasible'
+                continue
+            x = solved.x
+            residual_eq = np.max(np.abs(self.lp.eq@x-self.lp.rhs_eq)) if self.lp.eq.shape[0] else 0.
+            residual_ub = np.max((inequalities@x-rhs_ub)) if inequalities.shape[0] else 0.
+            negative_inventory = np.max(np.maximum(-(bound_vector + self.lp.exchange_rows@x), 0)) if ne else 0.
+            maxeq = max(maxeq, float(residual_eq))
+            maxineq = max(maxineq, float(residual_ub))
+            maxneg = max(maxneg, float(negative_inventory))
+            result_status[which] = 'optimal'
+            objective[which] = float(self.lp.c@x)
+            exchanges[:, which] = np.asarray(self.lp.exchange_rows@x).reshape(-1, 1)
+            growth[:, which] = np.asarray(self.lp.growth_rows@x).reshape(-1, 1)
+        return BatchFBAResult(result_status, objective, exchanges, growth,
+                              len(unique), maxeq, maxineq, maxneg)

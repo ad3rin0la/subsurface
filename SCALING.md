@@ -154,3 +154,31 @@ volume-closure failures cause timestep reduction, not pressure correction.
 A heterogeneous flowing 100k distinct-state EOS/FBA benchmark, validated
 biological source mapping, and coupled pressure-volume nonlinear solve remain
 open development work.
+
+## Flowing heterogeneous gas/brine benchmark
+
+Run `OPENBLAS_NUM_THREADS=1 PYTHONPATH=. python examples/flowing_benchmark.py`.
+The opt-in GasBrineTransport subclass uses the same PR parameters, interaction
+matrix and brine Henry correlations as the scalar flash. Each cell has its own
+initial pressure, composition, permeability and water volume. The three rows
+are N2, H2 and methane. Positive methane and the supercritical all-vapor Wilson
+branch are required. Methane dissolution is omitted as in the scalar model.
+Use the existing three-phase backend for oil or other components.
+
+Measured local wall times for 0.025 h of closed flow, excluding setup.
+Both grids accepted three steps and rejected one. Net methane redistribution
+is half the sum of absolute cell inventory changes, excluding recirculation.
+
+| Cells | Setup s | Advance s | Pressure span kPa | Net methane redistributed mol | Peak relative volume mismatch |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 | 0.054 | 1.036 | 99.95 → 19.53 | 794.15 | 0.000962 |
+| 100,000 | 0.519 | 9.842 | 100.00 → 23.82 | 7,980.13 | 0.000977 |
+
+Maximum final relative N/H/C ledger imbalance was 1.87e-16 or less.
+The synthetic callback transfers dissolved N2 and material from two declining
+immobile biomass pools to retained inventories. Only declared elements are
+audited. Brine water is tracked separately. There is no community LP solve,
+well operation or biological calibration. Pressure uses split storage with
+a 0.002 relative volume rejection threshold. These measurements do not
+establish long-time accuracy or performance for oil-bearing reservoirs.
+The unit tests compare 15 states to the native scalar flash.

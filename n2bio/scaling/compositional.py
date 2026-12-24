@@ -116,6 +116,10 @@ class SparseCompositionalTransport:
         q = np.asarray(source_m3_h, float).reshape(-1)
         if p.shape != (self.n,) or q.shape != (self.n,) or not np.isfinite(p).all() or not np.isfinite(q).all() or dt_h <= 0:
             raise ValueError('pressure/source shapes, finite values and dt must be valid')
+        # Uniform closed pressure is an exact stationary solution; avoid
+        # CG roundoff splitting identical EOS states into unique keys.
+        if not np.any(q) and np.all(p == p[0]):
+            return p.copy()
         d = self.storage / dt_h
         mat = self.laplacian + diags(d, format='csr')
         rhs = d*p + q

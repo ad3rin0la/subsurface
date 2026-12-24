@@ -15,7 +15,7 @@ from n2bio.thermophysics.three_phase import (
     COMPOSITIONAL_COMPONENT_NAMES, flash_three_phase)
 
 
-def run(n):
+def run(n, hypervoxel=False):
     shape = {10000:(10,20,50), 100000:(20,50,100)}[n]
     names = COMPOSITIONAL_COMPONENT_NAMES
     base = np.zeros(len(names))
@@ -47,11 +47,16 @@ def run(n):
     def source(s, aq, dt):
         loss = -np.array([[.1],[.2]])*s.biomass
         return ExchangeRates(np.zeros_like(aq),loss,-eb@loss)
+    if hypervoxel:
+        from n2bio.scaling.hypervoxel import HypervoxelSource
+        source = HypervoxelSource(source)
     coupler = AdaptiveEOSCoupler(flow,ef,eb,source,rtol=1e-3)
     state=CoupledState(fluid,p,biomass,np.zeros((1,n)))
     start=perf_counter()
     final,prod,report=coupler.advance(state,.1,.1)
     elapsed=perf_counter()-start
+    if hypervoxel:
+        report.update(source_columns=source.requested, evaluated=source.evaluated)
     return dict(cells=n, shape=shape, initial_unique_eos=8, setup_s=setup,
                 advance_s=elapsed, pressure_span_pa=float(np.ptp(final.pressure)),
                 max_component_balance_mol=float(np.max(abs(
@@ -63,5 +68,7 @@ if __name__ == "__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--cells",nargs="+",type=int,choices=[10000,100000],
                         default=[10000,100000])
-    for n in parser.parse_args().cells:
-        print(json.dumps(run(n),sort_keys=True),flush=True)
+    parser.add_argument("--hypervoxel", action="store_true")
+    args = parser.parse_args()
+    for n in args.cells:
+        print(json.dumps(run(n, args.hypervoxel), sort_keys=True), flush=True)

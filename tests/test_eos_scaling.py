@@ -96,3 +96,50 @@ def test_native_three_phase_eos_public_solver_125_cells():
     assert result["metrics"]["max_abs_component_balance_mol"] < 1e-7
     assert result["metrics"]["max_relative_volume_closure"] < 1e-5
     assert "not fully implicit" in result["thermodynamics"]["coupling"]
+
+
+def test_native_eos_27_distinct_compositions_and_pore_volumes():
+    """Every unique cell state invokes native PR/Henry rather than a frozen phase."""
+    moles = np.zeros(len(COMPOSITIONAL_COMPONENT_NAMES))
+    for name, value in {"N2": .1, "CO2": .02, "H2": .01,
+                        "methane": .2, "n-butane": .3}.items():
+        moles[COMPOSITIONAL_COMPONENT_NAMES.index(name)] = value
+    flash = flash_three_phase(moles, 150e5, 358.15, .7, 1., .5)
+    phi = (.7 + flash.gas_volume_l + flash.oil_volume_l)/1000.
+    shape = (3, 3, 3)
+    n = 27
+    factors = np.linspace(.8, 1.2, n)
+    inv = moles[:, None] * factors[None, :]
+    p = np.full(n, 150e5)
+    engine = ReflashingCompositionalTransport(
+        shape, (1., 1., 1.), (phi*factors).reshape(shape), 50e-15,
+        inv, p, (.7*factors).reshape(shape), 358.15, .5,
+        max_relative_volume_error=1e-5)
+    assert engine.eos_diagnostics.unique_flashes == n
+    final, _, produced, diag = engine.advance(inv, p, .1)
+    assert diag["eos_unique_flashes"] == 2*n
+    np.testing.assert_allclose(final.sum(axis=1)+produced,
+                               inv.sum(axis=1), atol=1e-7)
+    assert diag["eos_max_relative_volume_error"] < 1e-5
+
+
+def test_native_eos_100k_homogeneous_cells():
+    """100k-cell native EOS memory/transport smoke test: only one exact state."""
+    moles = np.zeros(len(COMPOSITIONAL_COMPONENT_NAMES))
+    for name, value in {"N2": .1, "CO2": .02, "H2": .01,
+                        "methane": .2, "n-butane": .3}.items():
+        moles[COMPOSITIONAL_COMPONENT_NAMES.index(name)] = value
+    flash = flash_three_phase(moles, 150e5, 358.15, .7, 1., .5)
+    phi = (.7+flash.gas_volume_l+flash.oil_volume_l)/1000.
+    shape = (20, 50, 100)
+    n = int(np.prod(shape))
+    inv = np.broadcast_to(moles[:, None], (len(moles), n)).copy()
+    p = np.full(n, 150e5)
+    engine = ReflashingCompositionalTransport(
+        shape, (1., 1., 1.), phi, 50e-15, inv, p, .7, 358.15, .5,
+        max_relative_volume_error=1e-5)
+    result, _, recovered, report = engine.advance(inv, p, .1)
+    assert report["eos_unique_flashes"] == 2
+    np.testing.assert_allclose(result.sum(axis=1)+recovered,
+                               inv.sum(axis=1), atol=1e-7)
+    assert report["eos_max_relative_volume_error"] < 1e-5

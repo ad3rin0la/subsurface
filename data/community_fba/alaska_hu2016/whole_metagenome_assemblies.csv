@@ -1,0 +1,7 @@
+accession,parent_biosample,organism,bioproject,assembly_url
+GCA_001507835.1,SAMN03408293,terrestrial metagenome,PRJNA278302,https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/001/507/835/GCA_001507835.1_ASM150783v1/GCA_001507835.1_ASM150783v1_genomic.fna.gz
+GCA_001507825.1,SAMN03408292,terrestrial metagenome,PRJNA278302,https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/001/507/825/GCA_001507825.1_ASM150782v1/GCA_001507825.1_ASM150782v1_genomic.fna.gz
+GCA_001507815.1,SAMN03408295,terrestrial metagenome,PRJNA278302,https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/001/507/815/GCA_001507815.1_ASM150781v1/GCA_001507815.1_ASM150781v1_genomic.fna.gz
+GCA_001507715.1,SAMN03408294,terrestrial metagenome,PRJNA278302,https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/001/507/715/GCA_001507715.1_ASM150771v1/GCA_001507715.1_ASM150771v1_genomic.fna.gz
+GCA_001507705.1,SAMN03408297,terrestrial metagenome,PRJNA278302,https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/001/507/705/GCA_001507705.1_ASM150770v1/GCA_001507705.1_ASM150770v1_genomic.fna.gz
+GCA_001507695.1,SAMN03408296,terrestrial metagenome,PRJNA278302,https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/001/507/695/GCA_001507695.1_ASM150769v1/GCA_001507695.1_ASM150769v1_genomic.fna.gz

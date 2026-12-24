@@ -101,3 +101,41 @@ def test_invalid_phase_assignment_rejected():
     with pytest.raises(ValueError, match='absent phase'):
         SparseCompositionalTransport((2, 2, 2), (1, 1, 1), 0.2, 1e-13,
             PhaseState(np.ones((3, 1))/3, np.array([1., 0., 0.])))
+
+
+def test_compile_community_preserves_linear_constraints_and_opens_uptake():
+    from n2bio.fba.scalable import compile_community_lp
+    from types import SimpleNamespace
+
+    class Var:
+        def __init__(self, name, lb, ub):
+            self.name, self.lb, self.ub = name, lb, ub
+
+    class Expression:
+        def __init__(self, coeff, lb=None, ub=None, direction='max'):
+            self.coeff, self.lb, self.ub, self.direction = coeff, lb, ub, direction
+
+        def get_linear_coefficients(self, variables):
+            return {v: self.coeff.get(v.name, 0.) for v in variables}
+
+    fwd_ex, rev_ex = Var('xf', 0, 1000), Var('xr', 0, 0)  # closed medium
+    fwd_g, rev_g = Var('gf', 0, 1000), Var('gr', 0, 0)
+    vars_ = [fwd_ex, rev_ex, fwd_g, rev_g]
+    mass = Expression({'xf': -1, 'xr': 1, 'gf': -1, 'gr': 1}, lb=0, ub=0)
+    objective = Expression({'gf': 1, 'gr': -1})
+
+    class Reactions:
+        def get_by_id(self, name):
+            return {'EX': SimpleNamespace(forward_variable=fwd_ex, reverse_variable=rev_ex),
+                    'G': SimpleNamespace(forward_variable=fwd_g, reverse_variable=rev_g)}[name]
+
+    model = SimpleNamespace(variables=vars_, constraints=[mass], objective=objective,
+                            reactions=Reactions())
+    community = SimpleNamespace(model=model, environment_exchanges={'feed': 'EX'},
+                                biomass_reactions={'bug': 'G'})
+    compiled = compile_community_lp(community, uptake_ceiling_flux=10.)
+    assert compiled.bounds[1][1] == 10.
+    out = ScalableCommunityFBA(compiled).solve_cells(np.array([[0.002, 0.005]]),
+                                                       np.ones(2), 1.)
+    np.testing.assert_allclose(out.growth_fluxes[0], [2., 5.])
+    assert out.max_equality_residual < 1e-8

@@ -20,7 +20,7 @@ assert report['max_abs_balance_mol'] < 1e-7
 
 ## FBA (`n2bio.fba.scalable`)
 
-`ScalableCommunityFBA.from_community(community)` compiles the **existing** COBRApy/optlang community model's linear objective, individual variable bounds, all stoichiometric, abundance and custom linear constraints into SciPy sparse matrices. The runtime adds finite-inventory uptake bounds for each reservoir cell, solves exact distinct uptake environments with HiGHS and broadcasts their results to repeated cells. Thus it retains SBML as the metabolic source of truth, and does not duplicate individual organism networks. Results contain exchange/growth fluxes and equality, inequality and inventory violation certificates.
+`ScalableCommunityFBA.from_community(community, uptake_ceiling_flux=1000.)` compiles the **existing** COBRApy/optlang community model's linear objective, individual variable bounds, all stoichiometric, abundance and custom linear constraints into SciPy sparse matrices. The runtime adds finite-inventory uptake bounds for each reservoir cell, solves exact distinct uptake environments with HiGHS and broadcasts their results to repeated cells. Thus it retains SBML as the metabolic source of truth, and does not duplicate individual organism networks. Results contain exchange/growth fluxes and equality, inequality and inventory violation certificates.
 
 Example:
 
@@ -32,7 +32,7 @@ result = batch.solve_cells(solute_concentrations_mol_l,
                            total_biomass_gdw_l, dt_h=1., max_unique=10000)
 ```
 
-**Boundary:** This does not yet provide an in-place mutable LP or GPU FBA. Exactly identical uptake-limit vectors share solves, with no uncontrolled approximation; 100k entirely different cell environments would still require 100k LP solves, and `max_unique` rejects workloads exceeding the explicit budget. Biomass community fractions, thermodynamic/enzyme constraints, temperature response and ATP maintenance must be present in the *compiled* community model; rebuilding is required when these change. No claim of verified anaerobic methane oxidation is made. COBRApy integration testing requires the community extra and a curated model.
+**Boundary:** This does not yet provide an in-place mutable LP or GPU FBA. Exactly identical uptake-limit vectors share solves, with no uncontrolled approximation; 100k entirely different cell environments would still require 100k LP solves, and `max_unique` rejects workloads exceeding the explicit budget. Biomass community fractions, thermodynamic/enzyme constraints, temperature response and ATP maintenance must be present in the *compiled* community model; rebuilding is required when these change. The uptake ceiling is an explicit modeling assumption (default 1000 mmol/gDW/h); specify a defensible limit or incorporate measured transporter limits. No claim of verified anaerobic methane oxidation is made. COBRApy integration testing requires the community extra and a curated model.
 
 ## Tests and benchmarks
 

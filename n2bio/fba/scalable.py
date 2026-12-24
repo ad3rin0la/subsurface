@@ -52,8 +52,10 @@ def _matrix_from_coefficients(expressions, variables):
     return csr_matrix((vals, (rows, cols)), shape=(len(expressions), len(variables)))
 
 
-def compile_community_lp(community) -> LPTemplate:
+def compile_community_lp(community, *, uptake_ceiling_flux=1000.0) -> LPTemplate:
     """Compile an existing n2bio.fba.community.CommunityModel (no model copy)."""
+    if not np.isfinite(uptake_ceiling_flux) or uptake_ceiling_flux <= 0:
+        raise ValueError('uptake_ceiling_flux must be finite and positive')
     model = community.model
     variables = list(model.variables)
     indices = {variable.name: index for index, variable in enumerate(variables)}
@@ -75,11 +77,20 @@ def compile_community_lp(community) -> LPTemplate:
             if lower is not None:
                 up_rows.append(-linear.getrow(index))
                 up_rhs.append(-float(lower))
+    # The native reservoir-cell adapter dynamically opens exchange uptake
+    # bounds according to finite substrate inventory. CommunityModel's
+    # initial medium defaults to zero uptake; without this relaxation the
+    # compiled LP would prohibit *all* uptake even with substrate available.
+    variable_bounds = [(float(v.lb) if v.lb is not None else None,
+                        float(v.ub) if v.ub is not None else None) for v in variables]
     exchange_rows = []
     for name, reaction_id in community.environment_exchanges.items():
         reaction = model.reactions.get_by_id(reaction_id)
         forward = indices[reaction.forward_variable.name]
         reverse = indices[reaction.reverse_variable.name]
+        old_lb, old_ub = variable_bounds[reverse]
+        variable_bounds[reverse] = (old_lb,
+            max(float(uptake_ceiling_flux), old_ub if old_ub is not None else 0.))
         exchange_rows.append(csr_matrix(([1., -1.], ([0, 0], [forward, reverse])), shape=(1, len(variables))))
     growth_rows = []
     for name, reaction_id in community.biomass_reactions.items():
@@ -91,8 +102,7 @@ def compile_community_lp(community) -> LPTemplate:
         return vstack(items, format='csr') if items else csr_matrix((0, len(variables)))
     return LPTemplate(
         c=np.asarray(objective, float),
-        bounds=tuple((float(v.lb) if v.lb is not None else None,
-                      float(v.ub) if v.ub is not None else None) for v in variables),
+        bounds=tuple(variable_bounds),
         eq=linear[eq_rows].tocsr() if eq_rows else stack([]),
         rhs_eq=np.asarray(eq_rhs),
         ub=stack(up_rows), rhs_ub=np.asarray(up_rhs),
@@ -123,8 +133,8 @@ class ScalableCommunityFBA:
             raise ValueError('LP dimensions are inconsistent')
 
     @classmethod
-    def from_community(cls, community):
-        return cls(compile_community_lp(community))
+    def from_community(cls, community, *, uptake_ceiling_flux=1000.0):
+        return cls(compile_community_lp(community, uptake_ceiling_flux=uptake_ceiling_flux))
 
     def solve_cells(self, concentrations_mol_l, biomass_gdw_l, dt_h, *, max_unique=10000):
         """Run FBA for many reservoir cells without allocating per-cell LP models.

@@ -143,3 +143,18 @@ def test_native_eos_100k_homogeneous_cells():
     np.testing.assert_allclose(result.sum(axis=1)+recovered,
                                inv.sum(axis=1), atol=1e-7)
     assert report["eos_max_relative_volume_error"] < 1e-5
+
+
+def test_split_well_requires_positive_physical_storage():
+    m = np.zeros((len(COMPOSITIONAL_COMPONENT_NAMES), 2, 2, 2))
+    water = np.full((2, 2, 2), .7)
+    q = np.zeros((2, 2, 2))
+    q[0, 0, 0] = 1e-8
+    with pytest.raises(ValueError, match="rock_compressibility"):
+        simulate_compositional_reservoir_3d(
+            m, water, nx=2, ny=2, nz=2, length_x_m=2.,
+            length_y_m=2., length_z_m=2., porosity=.2,
+            permeability_m2=1e-13, initial_pressure_bar=150.,
+            temperature_k=358.15, salinity_mol_l=.5,
+            duration_h=.1, dt_h=.1, backend="eos_split",
+            volume_well_rates_m3_h=q)

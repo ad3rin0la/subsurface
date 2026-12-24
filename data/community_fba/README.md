@@ -143,3 +143,7 @@ sulfate reduction. These guild assignments are hypotheses for screening,
 not pathway-level validation. Curate hydrocarbon activation, respiratory
 electron acceptors, nitrogen fixation, biomass, maintenance, and H2 uptake
 before coupling to the reservoir simulator.
+
+## Accession-resolved original Alaska MAGs
+
+Follow-up NCBI BioSample/BioProject queries found 74 individual assemblies in the Alaska source project PRJNA278302, including 11 GTDB-style numeric species references in the Hidalgo MAG catalog. See [alaska_hu2016/](alaska_hu2016/) for the source run and assembly crosswalks and 11 actual source-project MAG-derived research draft SBML files. These original Hu et al. bins are not claimed to be the exact Hidalgo re-binned MAGs.

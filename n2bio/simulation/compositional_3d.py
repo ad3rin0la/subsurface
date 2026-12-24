@@ -103,6 +103,10 @@ def simulate_compositional_reservoir_3d(
     max_nonlinear_evaluations: int = 80,
     max_timestep_retries: int = 8,
     n_snapshots: int = 2,
+    backend: str = "fully_implicit",
+    volume_well_rates_m3_h: Optional[np.ndarray] = None,
+    eos_max_relative_volume_error: float = 0.05,
+    snapshot_mode: str = "full",
 ) -> Dict[str, object]:
     """Advance a compositional reservoir with fully implicit component balances.
 
@@ -118,6 +122,128 @@ def simulate_compositional_reservoir_3d(
     closed. The biological model may provide reaction rates through component
     source terms in a subsequent coupling step.
     """
+    if backend not in ("fully_implicit", "eos_split"):
+        raise ValueError("backend must be 'fully_implicit' or 'eos_split'")
+    if backend == "eos_split":
+        # The large-grid backend executes the SAME native PR/Henry flash but
+        # operator-splits it from pressure and conservative transport. Explicit
+        # opt-in prevents a silent downgrade of the fully implicit equations.
+        from ..scaling.eos import ReflashingCompositionalTransport
+
+        shape = (nz, ny, nx)
+        if any(not isinstance(dim, int) or dim < 1 for dim in shape):
+            raise ValueError("Grid dimensions must be positive integers")
+        if not np.isfinite(duration_h) or duration_h <= 0 or dt_h <= 0:
+            raise ValueError("duration_h and dt_h must be positive")
+        if n_snapshots < 2 or max_timestep_retries < 0:
+            raise ValueError("invalid snapshot count or timestep retries")
+        if snapshot_mode not in ("full", "totals"):
+            raise ValueError("snapshot_mode must be 'full' or 'totals'")
+        n_cells = nx * ny * nz
+        ncomp = len(COMPOSITIONAL_COMPONENT_NAMES)
+        initial = np.asarray(initial_component_moles, float)
+        water = np.asarray(initial_water_volume_l, float)
+        if initial.shape != (ncomp, *shape) or water.shape != shape:
+            raise ValueError("component moles or water volume grid shape invalid")
+        inventory = initial.reshape((ncomp, n_cells)).copy()
+        q = (np.zeros(n_cells) if volume_well_rates_m3_h is None else
+             np.asarray(volume_well_rates_m3_h, float).reshape(-1))
+        injection = (np.zeros_like(inventory)
+                     if component_well_rates_mol_h is None else
+                     np.asarray(component_well_rates_mol_h, float).reshape(inventory.shape))
+        water_inj = (np.zeros(n_cells) if water_well_rates_l_h is None else
+                     np.asarray(water_well_rates_l_h, float).reshape(-1))
+        if (q.shape != (n_cells,) or water_inj.shape != (n_cells,)
+            or np.any(~np.isfinite(q)) or np.any(~np.isfinite(water_inj))
+            or np.any(water_inj < 0) or np.any(~np.isfinite(injection))
+            or np.any(injection < 0)):
+            raise ValueError("eos_split only accepts nonnegative chemical/water"
+                             " injection; production follows phase-specific wells")
+        if np.any(injection > 0) and volume_well_rates_m3_h is None:
+            raise ValueError("eos_split component injection requires "
+                             "volume_well_rates_m3_h")
+        pressure = np.full(n_cells, initial_pressure_bar * 1e5)
+        engine = ReflashingCompositionalTransport(
+            shape, (length_z_m/nz, length_y_m/ny, length_x_m/nx),
+            porosity, permeability_m2, inventory, pressure, water,
+            temperature_k, salinity_mol_l,
+            rock_compressibility_pa_inv=max(rock_compressibility_pa_inv, 1e-12),
+            max_relative_volume_error=eos_max_relative_volume_error,
+            viscosities_pa_s=(water_viscosity_pa_s, oil_viscosity_pa_s,
+                              gas_viscosity_pa_s))
+        initial_totals = inventory.sum(axis=1)
+        recovered = np.zeros(ncomp)
+        net_injected = np.zeros(ncomp)
+        rejected = 0
+        eos_calls = engine.eos_diagnostics.unique_flashes
+        volume_error = engine.eos_diagnostics.maximum_relative_volume_error
+        maximum_balance = 0.
+        h2_idx = COMPOSITIONAL_COMPONENT_NAMES.index("H2")
+
+        def take_snapshot(t):
+            data = dict(time_h=float(t),
+                        recovered_H2_mol=float(recovered[h2_idx]))
+            if snapshot_mode == "full":
+                data.update(
+                    pressure_bar=(pressure/1e5).reshape(shape).tolist(),
+                    water_volume_l=engine.aqueous_volume_l.reshape(shape).tolist(),
+                    S_w=engine.sat[0].reshape(shape).tolist(),
+                    S_o=engine.sat[1].reshape(shape).tolist(),
+                    S_g=engine.sat[2].reshape(shape).tolist(),
+                    component_moles=inventory.reshape((ncomp, *shape)).tolist())
+            else:
+                data["component_total_moles"] = inventory.sum(axis=1).tolist()
+                data["mean_pressure_bar"] = float(pressure.mean()/1e5)
+            return data
+
+        snapshots = [take_snapshot(0.)]
+        clock = 0.
+        for target in np.linspace(0., duration_h, n_snapshots)[1:]:
+            while clock < target-1e-12:
+                step = min(dt_h, target-clock)
+                for retry in range(max_timestep_retries+1):
+                    try:
+                        next_mol, next_pressure, produced, diag = engine.advance(
+                            inventory, pressure, step,
+                            volume_sources_m3_h=q,
+                            injection_mol_h=injection,
+                            water_injection_l_h=water_inj)
+                        break
+                    except (RuntimeError, ValueError):
+                        if retry == max_timestep_retries:
+                            raise
+                        rejected += 1
+                        step *= 0.5
+                inventory, pressure = next_mol, next_pressure
+                recovered += produced
+                net_injected += injection.sum(axis=1)*step
+                eos_calls += diag["eos_unique_flashes"]
+                volume_error = max(volume_error,
+                                   diag["eos_max_relative_volume_error"])
+                maximum_balance = max(maximum_balance, diag["max_abs_balance_mol"])
+                clock += step
+            snapshots.append(take_snapshot(target))
+        residual = inventory.sum(axis=1)+recovered-initial_totals-net_injected
+        return dict(
+            grid={"shape_zyx": list(shape)},
+            component_names=list(COMPOSITIONAL_COMPONENT_NAMES),
+            snapshots=snapshots,
+            metrics=dict(
+                initial_component_moles=initial_totals.tolist(),
+                final_component_moles=inventory.sum(axis=1).tolist(),
+                recovered_component_moles=recovered.tolist(),
+                net_component_well_moles=(net_injected-recovered).tolist(),
+                max_abs_component_balance_mol=float(np.max(np.abs(residual))),
+                max_step_balance_mol=maximum_balance,
+                max_relative_volume_closure=volume_error,
+                native_eos_flash_calls=eos_calls,
+                rejected_timestep_attempts=rejected),
+            thermodynamics=dict(
+                eos="native Peng-Robinson gas/oil, fugacity Henry brine",
+                coupling="Dynamic EOS each macrostep; operator split, "
+                         "not fully implicit, with explicit volume-closure checks",
+                aqueous_hydrocarbon_solubility="not modeled",
+                electrolyte_activities="NaCl-equivalent approximation only"))
     shape = (nz, ny, nx)
     if any(not isinstance(value, int) or value < 2 for value in (nx, ny, nz)):
         raise ValueError("A 3D reservoir requires nx, ny, nz >= 2.")
@@ -125,8 +251,9 @@ def simulate_compositional_reservoir_3d(
     n_components = len(COMPOSITIONAL_COMPONENT_NAMES)
     if n_cells > 64:
         raise ValueError(
-            "The fully implicit compositional solver currently limits grids "
-            "to 64 cells because each nonlinear residual performs a local EOS flash."
+            "The fully implicit EOS solver is limited to 64 cells; "
+            "select backend=\'eos_split\' for native re-equilibrated large-grid "
+            "transport (not a fully implicit equivalent)."
         )
     component_moles = np.asarray(initial_component_moles, dtype=float)
     water_volume_l = np.asarray(initial_water_volume_l, dtype=float)

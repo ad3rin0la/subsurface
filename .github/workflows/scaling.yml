@@ -25,5 +25,7 @@ jobs:
         run: pip install 'numpy>=1.24' 'scipy>=1.10' 'matplotlib>=3.7' 'cvxpy>=1.4' 'cobra>=0.29' pyyaml openpyxl pytest
       - name: Sparse transport and COBRA integration regression
         run: python -m pytest -q tests/test_scaling.py tests/test_scalable_cobra_integration.py tests/test_eos_scaling.py
+      - name: Full repository regression suite
+        run: python -m pytest -q
       - name: Run 10k and 100k reduced-physics benchmarks
         run: PYTHONPATH=. python examples/scaling_benchmark.py --cells 10000 100000

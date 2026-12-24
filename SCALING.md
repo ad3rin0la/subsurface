@@ -54,3 +54,7 @@ print(report)
 3. Replace exact-only FBA state matching with certified active-set/regime reuse, with local LP fallback and explicit error budgets; benchmark a curated iLJ478 and a mixed community.
 4. Couple FBA exchange to phase-specific dissolved inventories and biomass elemental growth/decay; validate lab brine and core-flood data.
 5. Benchmark full 10k/100k-cell *coupled EOS+genome-scale* performance and production KPIs. No such full-physics result is claimed here.
+
+## Reproducible 16-component benchmark
+
+Run `python examples/scaling_benchmark.py --cells 10000 100000` to print JSON including timings, component balance, pressure span and unique LP solves. This exercises sixteen transported components and eight distinct toy FBA LPs, and is **not** a full multicomponent nonlinear EOS or a validated genome-scale metabolic benchmark.

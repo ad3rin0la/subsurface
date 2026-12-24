@@ -121,7 +121,11 @@ class SparseCompositionalTransport:
         rhs = d*p + q
         inv = 1.0 / np.maximum(mat.diagonal(), 1e-40)
         pre = LinearOperator((self.n, self.n), matvec=lambda x: inv*x)
-        new_p, code = cg(mat, rhs, M=pre, rtol=rtol, atol=0, maxiter=maxiter)
+        try:
+            new_p, code = cg(mat, rhs, M=pre, rtol=rtol, atol=0, maxiter=maxiter)
+        except TypeError:
+            # SciPy 1.10/1.11 exposed tol instead of rtol.
+            new_p, code = cg(mat, rhs, M=pre, tol=rtol, atol=0, maxiter=maxiter)
         if code != 0 or not np.isfinite(new_p).all() or np.any(new_p <= 0):
             raise RuntimeError(f'pressure solve failed (CG status {code})')
         return new_p

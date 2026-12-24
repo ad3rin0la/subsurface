@@ -162,12 +162,21 @@ def simulate_compositional_reservoir_3d(
         if np.any(injection > 0) and volume_well_rates_m3_h is None:
             raise ValueError("eos_split component injection requires "
                              "volume_well_rates_m3_h")
+        if (rock_compressibility_pa_inv <= 0 and
+            (np.any(q) or np.any(injection) or np.any(water_inj))):
+            raise ValueError("eos_split wells require an explicitly specified "
+                             "positive rock_compressibility_pa_inv; storage "
+                             "cannot be inferred from incomplete EOS coupling")
+        # For a closed, uniform no-flow benchmark, a positive storage floor
+        # regularizes pressure without changing constant-state dynamics.
+        pressure_storage = (rock_compressibility_pa_inv
+                            if rock_compressibility_pa_inv > 0 else 1e-12)
         pressure = np.full(n_cells, initial_pressure_bar * 1e5)
         engine = ReflashingCompositionalTransport(
             shape, (length_z_m/nz, length_y_m/ny, length_x_m/nx),
             porosity, permeability_m2, inventory, pressure, water,
             temperature_k, salinity_mol_l,
-            rock_compressibility_pa_inv=max(rock_compressibility_pa_inv, 1e-12),
+            rock_compressibility_pa_inv=pressure_storage,
             max_relative_volume_error=eos_max_relative_volume_error,
             viscosities_pa_s=(water_viscosity_pa_s, oil_viscosity_pa_s,
                               gas_viscosity_pa_s))
@@ -237,7 +246,8 @@ def simulate_compositional_reservoir_3d(
                 max_step_balance_mol=maximum_balance,
                 max_relative_volume_closure=volume_error,
                 native_eos_flash_calls=eos_calls,
-                rejected_timestep_attempts=rejected),
+                rejected_timestep_attempts=rejected,
+                pressure_storage_pa_inv=pressure_storage),
             thermodynamics=dict(
                 eos="native Peng-Robinson gas/oil, fugacity Henry brine",
                 coupling="Dynamic EOS each macrostep; operator split, "

@@ -241,3 +241,49 @@ retains mmol and tracer amounts. The original compositional path packs
 accepted water and component moles together. These adapters retain their
 own physical models and solvers. Select inventory_options or
 simulate_inventory explicitly for the common implicit reservoir equations.
+
+## Repository MAG comparison
+
+The model collection lives on codex/reservoir-mag-sbml. Run this from the
+repository root to materialize that pinned data in a temporary directory.
+Read the collection README and applicable notices before use. The benchmark
+does not redistribute SBML files. The BiGG-derived collection is for research
+under the terms documented in that branch.
+
+```bash
+git fetch origin codex/reservoir-mag-sbml
+root=$(mktemp -d)
+git archive 9e5cc3a0e7a6c7e7c0e896d85fce2b849a450b8b data/community_fba | tar -x -C "$root"
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.repository_sbml \
+    --root "$root/data/community_fba" --sizes 10000 100000 --report results.json
+```
+
+The runner checks manifest SHA-256 values and exchange stoichiometry, formula
+and charge. The three site groups are kept separate. Each gets the same
+total fixed biomass as inventory_mapped, divided equally among included
+models. The screen closes biomass and unmapped boundary reactions. It
+maximizes H₂ release with a common synthetic maltose uptake ceiling of
+2.794 mmol/gDW/h and permits water uptake. It rejects models with positive
+H₂ flux when maltose uptake is closed or with elemental or charge residuals
+above 1e-7. Zero-flux members remain in their site group. These are screens
+of one solution per condition, not certification of all feasible fluxes.
+
+The joint LP uses the same component inventory for all members. Each of
+four biomass classes has a cached solution. The field step checks local
+availability before reusing a solution and fails if substrate is insufficient.
+The test stops at one simulated second. Times in results exclude model
+parsing, screening and cohort LP initialization. Reported hydrogen is
+transformed inventory in mol, before any production or competing sink.
+
+The separate methane-objective comparison checks iMTD22IC against its
+original version under the same CO₂/H₂/water/CH₄ boundary. The two files
+represent one reference strain. It is not added to the three sites. Report
+screen fluxes and the reference vector are in model flux units, assumed
+mmol/gDW/h. The reference vector follows SLATE, acetate, proton, maltose.
+
+These inventories test numerical coupling. Multiple drafts reach the same
+stoichiometric ceiling, including drafts assigned to methanogens. A higher
+total here reflects the fraction of equal-weight models that attain that
+ceiling. It cannot establish biological function, site productivity or a
+recoverable hydrogen yield. The original open-medium LP and SBML integrity
+checks do not rule out internally unbalanced pathways.

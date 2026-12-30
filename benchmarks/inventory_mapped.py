@@ -52,7 +52,7 @@ def sources(path, biomass):
     return rate
 
 
-def case(path,n):
+def case(path,n,rate=None):
     i = np.arange(n)
     if n%8:
         raise ValueError('multiple of eight required')
@@ -68,12 +68,14 @@ def case(path,n):
     out = np.zeros((n,3))
     out[4::8,0] = .0001
     start = perf_counter()
-    rate = sources(path,np.c_[10.+i%4, 5.+i%2])
+    if rate is None:
+        rate = sources(path,np.c_[10.+i%4, 5.+i%2])
     step = field.step(state,1.,feed,out,rate)
     elapsed = perf_counter()-start
     produced = step.transformed[:,2].sum()
     assert produced>0 and np.all(step.state.mol[:,-1]>0)
     print(n,elapsed,produced,step.errors,flush=True)
+    return dict(seconds=elapsed,hydrogen_mol=float(produced),errors=step.errors)
 
 
 if __name__ == '__main__':

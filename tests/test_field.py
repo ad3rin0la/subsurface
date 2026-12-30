@@ -100,7 +100,7 @@ def test_hypervoxel_splits_at_front():
 
 def test_cobra_field():
     pytest.importorskip("cobra")
-    from test_community_fba import _producer
+    from .test_community_fba import _producer
     from n2bio.fba.community import build_community_model
 
     model = build_community_model(

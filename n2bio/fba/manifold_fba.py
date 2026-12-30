@@ -45,7 +45,6 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 from scipy.linalg import null_space, svd
-import cvxpy as cp
 
 
 # ---------------------------------------------------------------------------
@@ -540,6 +539,7 @@ def run_standard_fba(guild: GuildModel,
 
     exchange_bounds : dict mapping metabolite name → (lo, hi) on net exchange flux.
     """
+    import cvxpy as cp
     v = cp.Variable(guild.n_rxn)
 
     extra = []
@@ -617,6 +617,7 @@ def run_manifold_fba(guild: GuildModel,
 
     k = W.shape[1]
 
+    import cvxpy as cp
     alpha = cp.Variable(k)
     v = W @ alpha
     constraints = [v >= guild.lb, v <= guild.ub]
@@ -1096,3 +1097,4 @@ def run_demo():
 
 if __name__ == "__main__":
     run_demo()
+

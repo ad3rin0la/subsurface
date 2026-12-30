@@ -1,0 +1,312 @@
+{
+  "screen": [
+    {
+      "group": "Filicudi",
+      "model": "GCA_041424115.1",
+      "status": "active",
+      "hydrogen": 67.05600000000004,
+      "blank_objective": 0.0,
+      "balance": 1.0516032489249483e-12
+    },
+    {
+      "group": "Filicudi",
+      "model": "GCA_041424155.1",
+      "status": "active",
+      "hydrogen": 67.05599999999936,
+      "blank_objective": 0.0,
+      "balance": 5.968558980384842e-13
+    },
+    {
+      "group": "Filicudi",
+      "model": "GCA_041424275.1",
+      "status": "active",
+      "hydrogen": 67.05599999999993,
+      "blank_objective": 0.0,
+      "balance": 5.258016244624741e-13
+    },
+    {
+      "group": "Filicudi",
+      "model": "GCA_041424075.1",
+      "status": "zero",
+      "hydrogen": 0.0,
+      "blank_objective": 0.0,
+      "balance": 0.0
+    },
+    {
+      "group": "Filicudi",
+      "model": "GCA_041424135.1",
+      "status": "active",
+      "hydrogen": 67.05599999999959,
+      "blank_objective": 0.0,
+      "balance": 2.8705926524708048e-12
+    },
+    {
+      "group": "Filicudi",
+      "model": "GCA_041424175.1",
+      "status": "zero",
+      "hydrogen": 0.0,
+      "blank_objective": 0.0,
+      "balance": 0.0
+    },
+    {
+      "group": "Filicudi",
+      "model": "GCA_041424195.1",
+      "status": "excluded",
+      "hydrogen": 567.0560000000005,
+      "blank_objective": 500.0,
+      "balance": 1000.0000000000001
+    },
+    {
+      "group": "Filicudi",
+      "model": "GCA_041424215.1",
+      "status": "excluded",
+      "hydrogen": 567.0560000000019,
+      "blank_objective": 500.0,
+      "balance": 1000.0000000000015
+    },
+    {
+      "group": "Filicudi",
+      "model": "GCA_041424235.1",
+      "status": "excluded",
+      "hydrogen": 567.0559999999978,
+      "blank_objective": 500.0,
+      "balance": 999.9999999999985
+    },
+    {
+      "group": "Filicudi",
+      "model": "GCA_041424255.1",
+      "status": "active",
+      "hydrogen": 67.05600000000413,
+      "blank_objective": -1.1368683772161603e-12,
+      "balance": 3.566924533515703e-12
+    },
+    {
+      "group": "Filicudi",
+      "model": "GCA_041424315.1",
+      "status": "zero",
+      "hydrogen": 0.0,
+      "blank_objective": 0.0,
+      "balance": 4.547473508864641e-13
+    },
+    {
+      "group": "Filicudi",
+      "model": "GCA_041424335.1",
+      "status": "active",
+      "hydrogen": 67.05599999999924,
+      "blank_objective": 0.0,
+      "balance": 9.663381206337363e-13
+    },
+    {
+      "group": "K2",
+      "model": "GCA_001507995.1",
+      "status": "active",
+      "hydrogen": 67.05599999999754,
+      "blank_objective": -1.0231815394945443e-12,
+      "balance": 5.5990767577895895e-12
+    },
+    {
+      "group": "K2",
+      "model": "GCA_001508005.1",
+      "status": "zero",
+      "hydrogen": 0.0,
+      "blank_objective": 0.0,
+      "balance": 0.0
+    },
+    {
+      "group": "K2",
+      "model": "GCA_001508035.1",
+      "status": "zero",
+      "hydrogen": 0.0,
+      "blank_objective": 0.0,
+      "balance": 0.0
+    },
+    {
+      "group": "K2",
+      "model": "GCA_001508055.1",
+      "status": "active",
+      "hydrogen": 67.0560000000005,
+      "blank_objective": 0.0,
+      "balance": 7.673861546209082e-13
+    },
+    {
+      "group": "K2",
+      "model": "GCA_001508065.1",
+      "status": "zero",
+      "hydrogen": 0.0,
+      "blank_objective": 0.0,
+      "balance": 0.0
+    },
+    {
+      "group": "K2",
+      "model": "GCA_001508115.1",
+      "status": "active",
+      "hydrogen": 67.05599999999902,
+      "blank_objective": -1.642143211534455e-13,
+      "balance": 1.0516032489249483e-12
+    },
+    {
+      "group": "K2",
+      "model": "GCA_001508295.1",
+      "status": "active",
+      "hydrogen": 67.05599999999936,
+      "blank_objective": -1.8758328224066645e-12,
+      "balance": 1.0516032489249483e-12
+    },
+    {
+      "group": "K2",
+      "model": "GCA_001508815.1",
+      "status": "zero",
+      "hydrogen": -1.1368683772161603e-13,
+      "blank_objective": 0.0,
+      "balance": 2.2737367544323206e-13
+    },
+    {
+      "group": "K2",
+      "model": "GCA_001508835.1",
+      "status": "active",
+      "hydrogen": 67.05599999999788,
+      "blank_objective": 0.0,
+      "balance": 4.803730856507657e-12
+    },
+    {
+      "group": "SB1",
+      "model": "GCA_001509255.1",
+      "status": "active",
+      "hydrogen": 67.0560000000001,
+      "blank_objective": 0.0,
+      "balance": 2.5579538487363607e-13
+    },
+    {
+      "group": "SB1",
+      "model": "GCA_001509375.1",
+      "status": "active",
+      "hydrogen": 67.05600000000018,
+      "blank_objective": 0.0,
+      "balance": 1.0516032489249483e-12
+    },
+    {
+      "group": "reference",
+      "model": "original",
+      "status": "active",
+      "hydrogen": -1000.0,
+      "blank_objective": 0.0,
+      "balance": 1.1368683772161603e-13
+    },
+    {
+      "group": "reference",
+      "model": "community",
+      "status": "active",
+      "hydrogen": -1000.0,
+      "blank_objective": 0.0,
+      "balance": 1.1368683772161603e-13
+    }
+  ],
+  "field": [
+    {
+      "group": "Filicudi",
+      "members": 9,
+      "cells": 10000,
+      "seconds": 1.8415750419999881,
+      "hydrogen_mol": 2.111022222222269,
+      "errors": {
+        "local": 3.1999468942270654e-11,
+        "component": 6.11188481552602e-12,
+        "reaction": 1.0408340855860843e-17,
+        "elements": 1.0138253298193785e-12,
+        "volume": 1.547779146854897e-11
+      }
+    },
+    {
+      "group": "Filicudi",
+      "members": 9,
+      "cells": 100000,
+      "seconds": 19.093631310000035,
+      "hydrogen_mol": 21.110222222222696,
+      "errors": {
+        "local": 1.006123161615876e-10,
+        "component": 1.0414236205173732e-10,
+        "reaction": 1.0432057778383963e-17,
+        "elements": 6.989334218457537e-12,
+        "volume": 7.125108124602283e-11
+      }
+    },
+    {
+      "group": "K2",
+      "members": 9,
+      "cells": 10000,
+      "seconds": 1.7248751899999206,
+      "hydrogen_mol": 1.7591851851852236,
+      "errors": {
+        "local": 3.2491376942494994e-11,
+        "component": 2.4103508360247272e-12,
+        "reaction": 7.15573433840433e-18,
+        "elements": 4.499899255177037e-13,
+        "volume": 4.068805634875306e-11
+      }
+    },
+    {
+      "group": "K2",
+      "members": 9,
+      "cells": 100000,
+      "seconds": 19.124234071000046,
+      "hydrogen_mol": 17.591851851852233,
+      "errors": {
+        "local": 1.0210591796727935e-10,
+        "component": 4.0011600261312397e-10,
+        "reaction": 7.145569943037278e-18,
+        "elements": 9.915268587512488e-12,
+        "volume": 9.114128482115429e-11
+      }
+    },
+    {
+      "group": "SB1",
+      "members": 2,
+      "cells": 10000,
+      "seconds": 1.7244442369999433,
+      "hydrogen_mol": 3.1665333333333447,
+      "errors": {
+        "local": 3.121987668824272e-11,
+        "component": 1.2713896775651268e-11,
+        "reaction": 9.64939933512099e-18,
+        "elements": 4.1464430620299964e-13,
+        "volume": 2.7542616557369558e-11
+      }
+    },
+    {
+      "group": "SB1",
+      "members": 2,
+      "cells": 100000,
+      "seconds": 18.123958422999976,
+      "hydrogen_mol": 31.665333333333443,
+      "errors": {
+        "local": 1.0206271072185194e-10,
+        "component": 8.204239154360748e-10,
+        "reaction": 9.629070544386886e-18,
+        "elements": 5.379875498660835e-12,
+        "volume": 9.017286921955689e-11
+      }
+    }
+  ],
+  "reference": [
+    0.0,
+    -250.0,
+    -1000.0,
+    250.00000000000003,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    500.0,
+    0.0,
+    0.0,
+    0.0
+  ]
+}

@@ -71,7 +71,7 @@ after rechecking balances.
   compress=False for an independent full-row evaluation. Heterogeneous
   runs may pay sorting overhead without savings. HiGHS solves distinct LPs
   serially. Dense bounds and nonlinear vectors still scale with cell count.
-* cuda=True requires CuPy and a working CUDA device. Only transport, well
+* On Reservoir.step, cuda=True requires CuPy and a working CUDA device. Only transport, well
   and exchange contractions use CuPy. Data moves to and from host. Flash,
   optimization, grouping and nonlinear iteration remain on CPU.
 
@@ -145,8 +145,8 @@ Run from the repository root with OPENBLAS_NUM_THREADS=1.
   cuda=True. This separate reduced explicit path assumes prescribed carrier
   volumes and fluxes, linear equilibrium, and a single capacity-limited
   isomerization LP. Supply stable time steps and consistent carrier flows.
-  cuda=False runs the same equations with NumPy. Neither the full Peng–Robinson
-  flash nor genome-scale optimization runs on GPU.
+  cuda=False runs the same equations with NumPy. For Peng–Robinson
+  equilibrium and sparse LPs use native_step below.
 
 ### Local CPU validation
 
@@ -164,3 +164,80 @@ field tolerance before the final audit. The acceptance tolerance remains 1e-8.
 With the user-supplied iLJ478 model, 570 species rows and 652 reactions, the
 native objective was 0.228406792 and two identical copies gave 0.456813584
 in the diagnostic test. The model itself is not distributed here.
+
+## Native device solver and operator compression
+
+Call field.native_step(state, dt, injection=feed, withdrawal=out, lp=lp,
+reference=reference, cuda=True) to execute an implicit step. The API takes
+the same SI inventories and prescribed rates as step. Use cuda=False for
+the identical NumPy/SciPy equations. No automatic device fallback occurs.
+Pass lp=None for flow alone. Use fba.sbml.native_lp(bound_models, biomass)
+to pack sparse internal balances, signed exchange matrix, objective and
+absolute flux bounds. CPU initialization via fba.sbml.prepare_reference(lp)
+is optional. It solves one relaxed LP per unique bounds vector and returns
+primal and dual initial values. The batched primal-dual solver checks actual
+availability, internal residuals, and dual gaps before accepting a solution.
+A cold start on the mapped two-member iLJ478 LP exceeded the feasibility
+tolerance after 30,000 iterations. With the reference, the CPU equations
+passed at 1e-10, with an intracellular residual of 8.61e-13. Restrictive
+caps can invalidate the reference and require further iterations. Failed
+certificates raise an exception.
+
+The native implementation uses batched PR cubic roots, Rachford–Rice
+partitioning, fugacity iteration and Henry dissolution. A damped pressure
+iteration uses gas and rock storage plus a face-mobility diagonal. It
+supports uniform temperature and prescribed uniform salinity, fixed biomass
+over the step, prescribed well rates, and the native flash slate. Supply
+positive rock compressibility for liquid-only pressure solves. The existing
+CPU Krylov solver remains available for scheduled controls and dynamic
+biomass. Device arrays stay resident within the solve, with convergence
+scalar synchronization and host conversion for final audits. CUDA hardware
+was unavailable for the local validation. Test on a CUDA host with CuPy
+using python -m unittest discover -s tests -p test_native_inventory.py
+and python -m benchmarks.inventory_certificate PATH --cuda.
+
+For operator compression, supply community(..., operator_tol=epsilon,
+atoms=atoms). The truncated exchange matrix restores the elemental
+projection and uses the Frobenius residual times flux norm to bound output
+error. Excess error or infeasible uptake triggers exact evaluation.
+Supply transport_tol to field.step for a common reduced basis for face
+and production operators. It compares every flux against the original
+contraction and restores inaccurate rows before conservative scattering.
+This validation costs an extra contraction. No speedup is claimed.
+These tolerances apply locally, not to accumulated production forecasts.
+
+## Mapped field test
+
+Run OPENBLAS_NUM_THREADS=1 python -m benchmarks.inventory_mapped PATH
+with iLJ478.xml.gz. The model is not included. Two fixed-biomass copies
+share water, H₂, CO₂, acetate, protons and maltose in mol. The second copy
+has half the native maltose uptake bound. Growth, sinks, demands and other
+boundary exchanges are closed. The benchmark maximizes H₂ exchange and
+checks N, C, H and O. There is no hydrocarbon conversion, pH feedback or
+growth calibration. This is a numerical test, not a field yield forecast.
+
+The periodic ring has eight repeating positions, variable pore volume,
+transmissibility, temperature, salinity and biomass, and independent seeded
+initial maltose amounts. Equal biomass classes reuse a relaxed HiGHS
+solution only if it is feasible locally. Limited cells get a new LP. This
+is not one independent genome-scale solve per cell. One CPU run, including
+model loading and one implicit second, gave the following results.
+
+| Cells | Seconds | H₂ transformed (mol) | Component error | Element error |
+| ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 2.27 | 0.88477 | 3.08e-12 | 3.08e-12 |
+| 100,000 | 17.41 | 8.84767 | 2.76e-11 | 2.07e-12 |
+
+## Legacy entry points
+
+The six existing drivers use Amounts to manage extensive values while
+retaining their public output units. Batch BDF advances amounts at the
+specified volume_l and returns concentrations plus sol.amounts. Fracture
+transport solves all solutes as a block and checks inventory before
+reactions. Microbial transport uses grams in mobile and attached stores.
+The screening grid uses pre-transport phase volumes to form inventories
+and post-transport volumes to recover concentrations. Field screening
+retains mmol and tracer amounts. The original compositional path packs
+accepted water and component moles together. These adapters retain their
+own physical models and solvers. Select inventory_options or
+simulate_inventory explicitly for the common implicit reservoir equations.

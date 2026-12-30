@@ -103,3 +103,34 @@ def assemble(bound_models, biomass, chunk=128):
             result[sl] = fn(c[sl],pool[sl],dt,compress,cuda)
         return result
     return rate
+
+
+def native_lp(bound_models, biomass):
+    """Pack bound SBML models for Reservoir.native_step(lp=...)."""
+    from scipy.sparse import block_diag
+    from .tensor import weighted
+    members, limits = zip(*bound_models)
+    internal, exchange, objectives = zip(*members)
+    return (block_diag(internal,format='csr'),np.hstack(exchange),
+            np.concatenate(objectives),weighted(limits,biomass))
+
+
+def prepare_reference(lp):
+    """Optional CPU initialization, once per distinct set of absolute bounds.
+
+    Optimize the relaxed community without substrate caps. The device must
+    certify feasibility and optimality under the actual caps before reuse.
+    """
+    from scipy.optimize import linprog
+    S,E,c,bounds = lp
+    rows,labels = np.unique(bounds.reshape(len(bounds),-1),axis=0,return_inverse=True)
+    primal,dual = [],[]
+    for row in rows:
+        sol = linprog(-c,A_eq=S,b_eq=np.zeros(S.shape[0]),bounds=row.reshape(-1,2),
+                      method='highs',options={'primal_feasibility_tolerance':1e-10,
+                                              'dual_feasibility_tolerance':1e-10})
+        if not sol.success:
+            raise RuntimeError(sol.message)
+        primal.append(sol.x)
+        dual.append(np.r_[-sol.eqlin.marginals,np.zeros(E.shape[0])])
+    return np.stack(primal)[labels.ravel()],np.stack(dual)[labels.ravel()]

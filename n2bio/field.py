@@ -2,6 +2,7 @@
 from dataclasses import dataclass, replace
 
 import numpy as np
+from .inventory.amounts import Amounts
 from scipy.optimize import least_squares, minimize
 from scipy.sparse import coo_matrix, diags
 from scipy.sparse.linalg import splu
@@ -238,7 +239,8 @@ def simulate(f, plant, end, dt, community=None, compress=True, blocks=None):
             for j, i, q in ports:
                 if q < 0:
                     produced[j] -= q*h*conc[i]
-            inventory = conc * new_vol[:, None]
+            # The community consumes writable views of this step's amounts.
+            inventory = Amounts.from_concentration(conc,new_vol[:,None]).values.copy()
             tracer = inventory[:, k:]
             mass = {key: inventory[:, j] for j, key in enumerate(mass)}
             before = inventory[:, :k].sum(axis=0)

@@ -5,7 +5,7 @@ from .batched_lp import solver
 from .tensor import weighted, exchange
 
 
-def community(members, biomass, bounds):
+def community(members, biomass, bounds, *, operator_tol=None, atoms=None):
     """members contains (internal S, extracellular E, objective) tuples.
     bounds(concentration) supplies one [cell,reaction,2] array per member.
     E contains signed exchanges in the same order as the inventory.
@@ -14,11 +14,26 @@ def community(members, biomass, bounds):
     mapping = np.hstack(maps)
     optimize = solver(block_diag(internal), mapping, np.concatenate(objectives))
 
+    op = None
+    if operator_tol is not None:
+        from ..compression.operator import Operator
+        op = Operator(mapping, operator_tol, atoms)
+
     def rate(concentration, available, dt, compress=True, cuda=False):
         limits = weighted(bounds(concentration), biomass)
         flux, index = optimize(limits, available/dt, compress)
+        if compress and op is not None:
+            result = op.apply(flux, cuda)
+            # The Frobenius bound controls each output vector. Recompute
+            # high-error or potentially substrate-limited rows exactly.
+            unsafe = (op.error*np.linalg.norm(flux,axis=1) > operator_tol)
+            unsafe[index[np.any(result[index] < -available/dt,axis=1)]] = True
+            if unsafe.any():
+                result[unsafe] = exchange(flux[unsafe],mapping,cuda)
+            return result[index]
         return exchange(flux, mapping, cuda)[index]
 
+    rate.operator = op
     rate.cache = optimize.cache
     return rate
 

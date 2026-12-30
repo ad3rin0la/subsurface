@@ -46,9 +46,14 @@ class Reservoir:
                 or self.atoms.ndim != 2 or (self.atoms.sum(1) == 0).any()):
             raise ValueError('invalid reservoir geometry or atom table')
 
+    def native_step(self, old, dt, **options):
+        """Device flash, sparse LP and nonlinear pressure update. Explicit opt-in."""
+        from ..backends.native import implicit
+        return implicit(self, old, dt, **options)
+
     def step(self, old, dt, injection=None, withdrawal=None, biology=None,
              compress=True, cuda=False, tol=1e-8, iterations=60, completions=(),
-             predictor=None, initial_delta=None, extraction=None):
+             predictor=None, initial_delta=None, extraction=None, transport_tol=None):
         """Prescribed mol/s injection and in-situ m3/s withdrawal by phase."""
         m = old.mol
         n, k = m.shape
@@ -81,11 +86,15 @@ class Reservoir:
                           where=vol[..., None] > 0)
             c[:, :, fixed] = 0.
             q = darcy(p, vol/pv[:, None], self.edges, self.trans, self.mu, compress)
-            flow = dt*divergence(self.edges, q, c, compress, cuda)
+            operator = None
+            if compress and transport_tol is not None:
+                from ..compression.operator import Transport
+                operator = Transport(c,transport_tol)
+            flow = dt*divergence(self.edges, q, c, compress, cuda, operator)
             inputs, outputs = inj.copy(), out.copy()
             for well in completions:
                 well.rates(p, inputs, outputs)
-            feed, produced = wells(c, inputs, outputs, compress, cuda)
+            feed, produced = wells(c, inputs, outputs, compress, cuda, operator)
             produced += removed
             feed, produced = dt*feed, dt*produced
             bio = np.zeros_like(m)

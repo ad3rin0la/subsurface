@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Dict, List
 
 import numpy as np
+from ..inventory.amounts import Amounts
 
 
 def simulate_microbial_transport_3d(
@@ -134,6 +135,8 @@ def simulate_microbial_transport_3d(
 
     mobile = np.zeros(shape, dtype=float)
     attached = np.zeros(shape, dtype=float)
+    litres = pore_water_volume*1000.
+    pools = Amounts.from_concentration([mobile,attached],litres)
     snapshot_times = np.linspace(0.0, duration_h, n_snapshots)
     snapshots: List[Dict[str, object]] = []
     current_time = 0.0
@@ -141,6 +144,7 @@ def simulate_microbial_transport_3d(
 
     for snapshot_time in snapshot_times:
         while current_time < snapshot_time - 1.0e-12:
+            mobile, attached = pools.concentration(litres)
             step_h = min(dt_h, snapshot_time - current_time)
             if injection_mode == "wag":
                 phase_h = current_time % wag_cycle_h
@@ -215,22 +219,22 @@ def simulate_microbial_transport_3d(
             if velocity[2] > 0.0:
                 flux_z[-1, :, :] = velocity[2] * dx * dy * mobile[-1, :, :]
 
-            mobile += step_h * (
+            net = step_h * 1000. * (
                 flux_x[:, :, :-1] - flux_x[:, :, 1:]
                 + flux_y[:, :-1, :] - flux_y[:, 1:, :]
                 + flux_z[:-1, :, :] - flux_z[1:, :, :]
-            ) / pore_water_volume
-            mobile = np.maximum(mobile, 0.0)
+            )
+            mobile = Amounts(pools.values[0]).advance(net).concentration(litres)
 
             attach = attachment_rate_h * mobile
             detach = detachment_rate_h * attached
             growth = growth_rate_h * attached
             decay_mobile = decay_rate_h * mobile
             decay_attached = decay_rate_h * attached
-            mobile += step_h * (-attach + detach - decay_mobile)
-            attached += step_h * (attach - detach + growth - decay_attached)
-            mobile = np.maximum(mobile, 0.0)
-            attached = np.maximum(attached, 0.0)
+            pools = pools.advance(np.stack((
+                net+litres*step_h*(-attach+detach-decay_mobile),
+                litres*step_h*(attach-detach+growth-decay_attached))))
+            mobile,attached = pools.concentration(litres)
             current_time += step_h
             solver_steps += 1
             if solver_steps > 1_000_000:
@@ -279,3 +283,4 @@ def simulate_microbial_transport_3d(
             "Growth and attachment kinetics require reservoir-specific calibration.",
         ],
     }
+

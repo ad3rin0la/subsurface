@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Dict, Optional, Tuple, Union
 
 import numpy as np
+from ..inventory.amounts import Amounts
 from scipy.optimize import least_squares
 from scipy.sparse import lil_matrix
 
@@ -471,8 +472,11 @@ def simulate_compositional_reservoir_3d(
                 minimum_accepted_timestep_h, step_h
             )
             pressure_pa = updated[0] * pressure_reference_pa
-            component_moles = updated[1:1 + n_components] * component_scale[:, None]
-            water_volume_l = updated[-1] * pore_volume_l
+            from ..inventory.multiphase.flash import WATER
+            accepted = Amounts(np.vstack((updated[1:1 + n_components]*component_scale[:,None],
+                                          updated[-1]*pore_volume_l*WATER/1000.)))
+            component_moles = accepted.values[:-1]
+            water_volume_l = accepted.values[-1]*1000./WATER
             step_flash, effective_pore_volume = flash_all(
                 pressure_pa, component_moles, water_volume_l
             )

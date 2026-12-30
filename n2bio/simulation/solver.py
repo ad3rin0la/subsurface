@@ -26,6 +26,7 @@ biological systems with multiple timescales).
 """
 
 import numpy as np
+from ..inventory.amounts import Amounts
 from scipy.integrate import solve_ivp
 from typing import Tuple, Optional, List
 
@@ -223,7 +224,7 @@ class N2BioBatchSolver:
     # ------------------------------------------------------------------
 
     def solve(self, t_end_hours: float,
-              n_points: int = 500) -> object:
+              n_points: int = 500, *, volume_l: float = 1.) -> object:
         """
         Solve the ODE system over [0, t_end_hours].
 
@@ -244,20 +245,32 @@ class N2BioBatchSolver:
         s = self.s0
         y0 = [s.N2_aq, s.H2_aq, s.NH4_aq, s.HC_ali, s.HC_arom, s.X, s.cum_H2,
               s.H2S_aq, s.Acetate_aq, s.OAS_aq, s.Cys_aq]
+        if not np.isfinite(volume_l) or volume_l <= 0:
+            raise ValueError('positive batch volume in litres required')
+        y0 = Amounts.from_concentration(y0,volume_l).values.copy()
+
+        def rates(t,amounts):
+            return np.asarray(self.odes(t,amounts/volume_l))*volume_l
         t_span = (0.0, t_end_hours)
         t_eval = np.linspace(0.0, t_end_hours, n_points)
 
         sol = solve_ivp(
-            self.odes,
+            rates,
             t_span,
             y0,
             method='BDF',
             t_eval=t_eval,
             rtol=1e-6,
-            atol=1e-10,
+            atol=1e-10*volume_l,
             dense_output=True,
         )
 
+        # Preserve concentration-valued sampled and interpolated results.
+        sol.amounts = sol.y.copy()
+        sol.y = sol.y/volume_l
+        if volume_l != 1. and sol.sol is not None:
+            dense = sol.sol
+            sol.sol = lambda t: dense(t)/volume_l
         if not sol.success:
             import warnings
             warnings.warn(
@@ -401,3 +414,4 @@ class N2BioBatchSolver:
             "Cys_aq [umol/L]":            Cys_aq * 1e6,
             "H2S_aq [umol/L]":            H2S_aq * 1e6,
         }
+

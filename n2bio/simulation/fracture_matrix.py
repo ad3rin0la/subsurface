@@ -5,6 +5,7 @@ from math import isfinite
 from typing import Mapping, Optional, Sequence
 
 import numpy as np
+from ..inventory.amounts import Amounts
 from scipy.sparse import coo_matrix, diags
 from scipy.sparse.linalg import splu
 
@@ -153,14 +154,25 @@ def simulate_fracture_matrix(
     record(0)
     for step in range(1, steps + 1):
         solutes = {name: {} for name in names}
-        for solute in sorted(species):
-            rhs = volume * [states[name].solutes.get(solute, 0.0) for name in names]
+        keys = sorted(species)
+        if keys:
+            old = Amounts.from_concentration(
+                [[states[name].solutes.get(k,0.) for k in keys] for name in names],
+                volume[:,None])
+            feed = np.zeros_like(old.values)
             for name, well in wells.items():
-                rhs[index[name]] += dt_h * well.inflow_l_h * well.feed_mol_l.get(solute, 0.0)
+                feed[index[name]] = [dt_h*well.inflow_l_h*well.feed_mol_l.get(k,0.)
+                                     for k in keys]
+            rhs = old.advance(feed).values
             concentrations = solve.solve(rhs)
-            produced[solute] = produced.get(solute, 0.0) + dt_h * float(outflow @ concentrations)
-            for name, concentration in zip(names, concentrations):
-                solutes[name][solute] = float(concentration)
+            current = Amounts.from_concentration(concentrations,volume[:,None])
+            removed = dt_h*(outflow @ concentrations)
+            if not np.allclose(current.values.sum(0)+removed,rhs.sum(0),rtol=1e-9,atol=1e-11):
+                raise RuntimeError('fracture transport inventory imbalance')
+            for k, q in zip(keys, removed):
+                produced[k] = produced.get(k,0.)+float(q)
+            for name, row in zip(names,current.concentration(volume[:,None])):
+                solutes[name] = dict(zip(keys,map(float,row)))
         for name in names:
             dissolved = solutes[name]
             if name in solids:
@@ -177,3 +189,4 @@ def simulate_fracture_matrix(
             states[name] = state
         record(step)
     return {"snapshots": snapshots}
+

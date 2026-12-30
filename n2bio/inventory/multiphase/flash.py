@@ -28,10 +28,17 @@ def partitioner():
         return phase, vol
 
     def partition(state, temp, pv, salt, compress=True):
-        rows, idx = groups(np.c_[state.pa, temp, pv, salt, state.mol], compress)
+        # Zero-partial-volume tracers never affect the native EOS. Preserve
+        # each individual tracer amount without polluting flash cache keys.
+        rows, idx = groups(np.c_[state.pa, temp, pv, salt, state.mol[:,:W+1]], compress)
         pairs = [cache.evaluate(row, local) if compress else local(row) for row in rows]
         phase, volume = map(np.stack, zip(*pairs))
-        return phase[idx], volume[idx]
+        expanded = np.zeros((len(idx),3,state.mol.shape[1]))
+        expanded[:,:,:W+1] = phase[idx]
+        expanded[:,0,W+1:] = state.mol[:,W+1:]
+        if np.any((volume[idx,0]==0) & (expanded[:,0,W+1:]!=0).any(1)):
+            raise ValueError('aqueous tracer in dry cell')
+        return expanded, volume[idx]
 
     partition.cache = cache
     return partition

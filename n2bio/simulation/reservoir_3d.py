@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Dict, List, Tuple
 
 import numpy as np
+from ..inventory.amounts import Amounts
 
 from ..components import COMPONENTS
 from ..kinetics.parameters import KineticParameters, ReservoirConditions
@@ -27,6 +28,7 @@ def _transport_phase_species(
     dispersion_m2_per_h: float,
     inlet_concentration: float,
     phase_pore_volume_m3: np.ndarray,
+    previous_volume_m3=None,
 ) -> Tuple[np.ndarray, float]:
     """Advance a phase-associated species and return x-outflow [mol/h]."""
     nz, ny, nx = concentration.shape
@@ -89,11 +91,14 @@ def _transport_phase_species(
         inlet_concentration,
     )
 
-    updated = concentration + dt_h * (
+    previous = phase_pore_volume_m3 if previous_volume_m3 is None else previous_volume_m3
+    inventory = Amounts.from_concentration(concentration,previous*1000.)
+    net = dt_h * 1000. * (
         fx[:, :, :-1] - fx[:, :, 1:]
         + fy[:, :-1, :] - fy[:, 1:, :]
         + fz[:-1, :, :] - fz[1:, :, :]
-    ) / np.maximum(phase_pore_volume_m3, 1.0e-12)
+    )
+    updated = inventory.advance(net).concentration(phase_pore_volume_m3*1000.)
     outflow_mol_h = float(
         np.sum(np.maximum(phase_fx[:, :, -1], 0.0) * concentration[:, :, -1])
         * 1000.0
@@ -422,6 +427,7 @@ def simulate_reservoir_3d(
                     conditions.porosity,
                 ),
             )
+            old_volumes = saturations * (cell_pore_volume_l/1000.)
             saturations = update_saturations(
                 saturations,
                 phase_fluxes,
@@ -450,7 +456,7 @@ def simulate_reservoir_3d(
                 step_h,
                 dispersion_m2_per_h,
                 N2_injected,
-                water_pore_volume_m3,
+                water_pore_volume_m3, old_volumes[0],
             )
             fields["H2_aq"], h2_outflow_mol_h = _transport_phase_species(
                 fields["H2_aq"],
@@ -459,7 +465,7 @@ def simulate_reservoir_3d(
                 step_h,
                 dispersion_m2_per_h,
                 0.0,
-                water_pore_volume_m3,
+                water_pore_volume_m3, old_volumes[0],
             )
             recovered_H2_mol += h2_outflow_mol_h * step_h
             recovered_H2_aqueous_mol += h2_outflow_mol_h * step_h
@@ -470,7 +476,7 @@ def simulate_reservoir_3d(
                 step_h,
                 dispersion_m2_per_h,
                 initial.NH4_aq,
-                water_pore_volume_m3,
+                water_pore_volume_m3, old_volumes[0],
             )
             fields["CO2_aq"], _ = _transport_phase_species(
                 fields["CO2_aq"],
@@ -479,7 +485,7 @@ def simulate_reservoir_3d(
                 step_h,
                 dispersion_m2_per_h,
                 initial.CO2_aq,
-                water_pore_volume_m3,
+                water_pore_volume_m3, old_volumes[0],
             )
             fields["NaCl_aq"], _ = _transport_phase_species(
                 fields["NaCl_aq"],
@@ -488,7 +494,7 @@ def simulate_reservoir_3d(
                 step_h,
                 dispersion_m2_per_h,
                 initial.NaCl_aq,
-                water_pore_volume_m3,
+                water_pore_volume_m3, old_volumes[0],
             )
             fields["HC_ali"], _ = _transport_phase_species(
                 fields["HC_ali"],
@@ -497,7 +503,7 @@ def simulate_reservoir_3d(
                 step_h,
                 0.0,
                 initial.HC_ali,
-                oil_pore_volume_m3,
+                oil_pore_volume_m3, old_volumes[1],
             )
             fields["HC_arom"], _ = _transport_phase_species(
                 fields["HC_arom"],
@@ -506,7 +512,7 @@ def simulate_reservoir_3d(
                 step_h,
                 0.0,
                 initial.HC_arom,
-                oil_pore_volume_m3,
+                oil_pore_volume_m3, old_volumes[1],
             )
             for name, inlet_concentration in zip(
                 ("N2_g", "CO2_g", "H2_g"),
@@ -519,12 +525,16 @@ def simulate_reservoir_3d(
                     step_h,
                     0.0,
                     inlet_concentration,
-                    gas_pore_volume_m3,
+                    gas_pore_volume_m3, old_volumes[2],
                 )
                 if name == "H2_g":
                     recovered_H2_mol += gas_outflow_mol_h * step_h
                     recovered_H2_gas_mol += gas_outflow_mol_h * step_h
 
+            # Mobile water volume can change independently of retained biomass.
+            for key in ('X','cum_H2'):
+                fields[key] = Amounts.from_concentration(
+                    fields[key],old_volumes[0]*1000.).concentration(water_pore_volume_m3*1000.)
             n2 = fields["N2_aq"]
             h2 = fields["H2_aq"]
             nh4 = fields["NH4_aq"]
@@ -754,3 +764,4 @@ def simulate_reservoir_3d(
             "Cell chemistry uses the reduced N2Bio kinetic equations without sulfur cycling.",
         ],
     }
+

@@ -103,8 +103,13 @@ def simulate_compositional_reservoir_3d(
     max_nonlinear_evaluations: int = 80,
     max_timestep_retries: int = 8,
     n_snapshots: int = 2,
+    inventory_options: Optional[dict] = None,
 ) -> Dict[str, object]:
     """Advance a compositional reservoir with fully implicit component balances.
+
+    Set inventory_options={} to select the inventory driver and its array-based
+    result schema. Options pass through to inventory.schedule.run. The legacy
+    capillary model and step retries apply only to the default backend.
 
     Primary unknowns per cell are pressure, total moles of each molecular
     component, and water-phase volume. Every nonlinear residual evaluation
@@ -123,7 +128,7 @@ def simulate_compositional_reservoir_3d(
         raise ValueError("A 3D reservoir requires nx, ny, nz >= 2.")
     n_cells = nx * ny * nz
     n_components = len(COMPOSITIONAL_COMPONENT_NAMES)
-    if n_cells > 64:
+    if inventory_options is None and n_cells > 64:
         raise ValueError(
             "The fully implicit compositional solver currently limits grids "
             "to 64 cells because each nonlinear residual performs a local EOS flash."
@@ -219,6 +224,14 @@ def simulate_compositional_reservoir_3d(
     edges = _grid_edges(shape)
     cell_sizes = (dx, dy, dz)
     face_areas = (dy * dz, dx * dz, dx * dy)
+    if inventory_options is not None:
+        from ..inventory.driver import structured
+        return structured(
+            shape, edges, cell_sizes, face_areas, pore_volume_l, pressure_pa,
+            permeability_flat, temperature_k, salinity_mol_l,
+            [water_viscosity_pa_s, oil_viscosity_pa_s, gas_viscosity_pa_s],
+            rock_compressibility_pa_inv, component_moles, water_volume_l,
+            component_rates, water_rates, duration_h, dt_h, n_snapshots, inventory_options)
     capillary_entry_pa = 1.0e4 * np.sqrt(50.0e-15 / permeability_flat)
     n_primary = n_components + 2
     component_scale = np.maximum(
@@ -537,3 +550,4 @@ def simulate_compositional_reservoir_3d(
             ),
         },
     }
+

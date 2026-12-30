@@ -303,3 +303,30 @@ def match_history(field, plant, end, dt, observations, **kwargs):
     if not fit.success or np.linalg.matrix_rank(fit.jac, tol=1e-6) < 2:
         raise ValueError("history does not resolve both multipliers")
     return scaled(fit.x), fit
+
+
+
+def simulate_inventory(f, reservoir, state, end, dt, streams, **options):
+    """Reuse field completion controls with SI inventory physics.
+
+    end and dt are in hours. streams[name] = (feed mol/m3, phase fractions).
+    The supplied reservoir and state own rock physics and all initial moles.
+    This route does not simulate Plant allocation, recycle or costs.
+    """
+    from .inventory.schedule import run, FieldControl
+
+    if len(f.pressure) != reservoir.n or len(state.pa) != reservoir.n:
+        raise ValueError('field and inventory cell counts differ')
+    controls = []
+    for well in f.wells:
+        times = [c.start for c in well.schedule]+[end]
+        for i, control in enumerate(well.schedule):
+            if control.start >= end:
+                break
+            stop = min(end,times[i+1])
+            if stop <= control.start or control.start < 0:
+                raise ValueError('invalid control order')
+            if control.rate:
+                controls.append(FieldControl(control.start*3600, stop*3600,
+                                             well.completions, control, streams[well.name]))
+    return run(reservoir, state, end*3600, dt*3600, wells=controls, **options)

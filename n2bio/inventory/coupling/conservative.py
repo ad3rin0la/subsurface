@@ -47,7 +47,8 @@ class Reservoir:
             raise ValueError('invalid reservoir geometry or atom table')
 
     def step(self, old, dt, injection=None, withdrawal=None, biology=None,
-             compress=True, cuda=False, tol=1e-8, iterations=60):
+             compress=True, cuda=False, tol=1e-8, iterations=60, completions=(),
+             predictor=None, initial_delta=None, extraction=None):
         """Prescribed mol/s injection and in-situ m3/s withdrawal by phase."""
         m = old.mol
         n, k = m.shape
@@ -62,6 +63,11 @@ class Reservoir:
             return a
 
         inj, out = controls(injection, k), controls(withdrawal, 3)
+        removed = controls(extraction, k)
+        fixed = getattr(biology, 'immobile', [])
+        if len(fixed) and (np.min(biology.pairs) <= W or np.max(biology.pairs) >= k
+                           or not np.array_equal(self.atoms[fixed], self.atoms[biology.mobile])):
+            raise ValueError('invalid biomass columns or composition')
         scale = np.maximum(1., m)
 
         def evaluate(x, final=False):
@@ -73,9 +79,14 @@ class Reservoir:
             phase, vol = self.partition(state, self.temp, pv, self.salt, compress)
             c = np.divide(phase, vol[..., None], out=np.zeros_like(phase),
                           where=vol[..., None] > 0)
+            c[:, :, fixed] = 0.
             q = darcy(p, vol/pv[:, None], self.edges, self.trans, self.mu, compress)
             flow = dt*divergence(self.edges, q, c, compress, cuda)
-            feed, produced = wells(c, inj, out, compress, cuda)
+            inputs, outputs = inj.copy(), out.copy()
+            for well in completions:
+                well.rates(p, inputs, outputs)
+            feed, produced = wells(c, inputs, outputs, compress, cuda)
+            produced += removed
             feed, produced = dt*feed, dt*produced
             bio = np.zeros_like(m)
             if biology is not None:
@@ -84,18 +95,39 @@ class Reservoir:
                 fraction = np.divide(phase[:, 0], state.mol, out=np.zeros_like(m),
                                      where=state.mol > 0)
                 fraction[:, W:] = 1.
-                bio = dt*biology(c[:, 0], pool*fraction, dt, compress, cuda)
+                args = (c[:, 0], pool*fraction, dt, compress, cuda)
+                if hasattr(biology, 'source'):
+                    bio = dt*biology.source(state.mol, *args)
+                else:
+                    bio = dt*biology(*args)
                 if bio.shape != m.shape:
                     raise ValueError('invalid source shape')
             closure = vol.sum(1)-pv
             if not final:
                 balance = raw-m-flow-feed+produced-bio
                 return np.c_[balance/scale, closure/pv].ravel()
-            if (raw < -tol).any() or np.any((out > 0) & (vol == 0)):
+            if (raw < -tol).any() or np.any((outputs > 0) & (vol == 0)):
                 raise RuntimeError('negative inventory or absent production phase')
             errors = audit(m, state.mol, flow, feed, produced, bio, self.atoms, tol)
             errors['volume'] = check(closure/pv, 1., 'pore volume', tol)
             return Step(state, phase, vol, feed, produced, bio, errors)
 
-        x = solve(np.zeros(n*(k+1)), evaluate, tol*.1, iterations)
-        return evaluate(x, True)
+        shape = (n, k+1)
+        guess = np.zeros(shape) if predictor is None else predictor.guess(shape)
+        if initial_delta is not None:
+            guess = np.asarray(initial_delta, float).reshape(shape)
+        if np.any(guess):
+            try:
+                if np.max(abs(evaluate(guess.ravel()))) >= np.max(abs(evaluate(np.zeros(n*(k+1))))):
+                    guess = np.zeros(shape)
+            except (ValueError, RuntimeError, FloatingPointError):
+                guess = np.zeros(shape)
+        x = solve(guess.ravel(), evaluate, tol*.1, iterations)
+        # Refine accumulated errors for initially absent components.
+        residual = evaluate(x).reshape(shape)[:, :k]*scale
+        if np.any(abs(residual.sum(0)) > tol*np.maximum(1., m.sum(0))):
+            x = solve(x, evaluate, tol/(2*n), iterations)
+        result = evaluate(x, True)
+        if predictor is not None:
+            predictor.update(x.reshape(shape))
+        return result

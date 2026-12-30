@@ -111,6 +111,12 @@ class SparseCompositionalTransport:
                                     (np.concatenate((a, b, a, b)),
                                      np.concatenate((a, b, b, a)))), shape=(self.n, self.n)).tocsr()
 
+    def enable_recursive_pressure(self, coarse_limit=32):
+        """Opt into persistent structured aggregation for this flow instance."""
+        from .recursive import RecursivePressure
+        self.recursive_pressure = RecursivePressure(self.shape, coarse_limit)
+        return self.recursive_pressure
+
     def pressure_step(self, pressure_pa, source_m3_h, dt_h, *, rtol=1e-9, maxiter=2000):
         p = np.asarray(pressure_pa, float).reshape(-1)
         q = np.asarray(source_m3_h, float).reshape(-1)
@@ -123,6 +129,9 @@ class SparseCompositionalTransport:
         d = self.storage / dt_h
         mat = self.laplacian + diags(d, format='csr')
         rhs = d*p + q
+        hierarchy = getattr(self, "recursive_pressure", None)
+        if hierarchy is not None:
+            return hierarchy.solve(mat, rhs, p, rtol, maxiter)
         inv = 1.0 / np.maximum(mat.diagonal(), 1e-40)
         pre = LinearOperator((self.n, self.n), matvec=lambda x: inv*x)
         try:

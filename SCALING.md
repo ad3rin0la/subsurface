@@ -182,3 +182,23 @@ well operation or biological calibration. Pressure uses split storage with
 a 0.002 relative volume rejection threshold. These measurements do not
 establish long-time accuracy or performance for oil-bearing reservoirs.
 The unit tests compare 15 states to the native scalar flash.
+
+## Persistent recursive pressure solver
+
+Call `hierarchy = flow.enable_recursive_pressure()` on a sparse, reflashing or gas/brine flow instance before advancing. The default solver is unchanged. Inspect `hierarchy.last`, `hierarchy.solves` and `hierarchy.builds` for diagnostics. Counters include trial solves.
+
+* Compose extensive inventories with `hierarchy.compose(moles, level=1)`. Partial blocks at boundaries preserve totals.
+* Compress the pressure equation using Galerkin projection on nested 2×2×2 blocks.
+* Correct fine-grid residuals with symmetric multigrid and conjugate gradients. Check the final residual against the original system.
+* Inherit the caller's pressure for each trial. Reuse the spatial hierarchy and reuse the numerical preconditioner only when the CSR structure and values match exactly. Retries always start from the supplied pressure.
+
+Run `OPENBLAS_NUM_THREADS=1 python -m examples.recursive_pressure`. Local medians of three cold solves including hierarchy setup, fixed phase fractions and heterogeneous permeability, relative residual tolerance 1e-9.
+
+| Cells | Step h | Default s | Recursive s |
+|---:|---:|---:|---:|
+| 10,000 | 0.025 | 0.00541 | 0.01019 |
+| 10,000 | 10 | 0.02244 | 0.02215 |
+| 100,000 | 0.025 | 0.06245 | 0.06830 |
+| 100,000 | 10 | 0.51790 | 0.17097 |
+
+The largest pointwise difference from baseline was 0.017 Pa or less. These are pressure-only tests. Timesteps here characterize matrix conditioning and do not establish coupled timestep accuracy. Fixed geometric blocks accelerate pressure correction only. EOS, transport and biological inventories remain on the fine grid. No adaptive spatial refinement or PERC dependency is introduced.

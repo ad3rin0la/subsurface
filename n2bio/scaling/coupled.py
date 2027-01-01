@@ -61,13 +61,15 @@ class AdaptiveEOSCoupler:
 
     def _snapshot(self):
         f = self.flow
-        return f.phase, f.eos_diagnostics, f._water_l.copy()
+        return f.phase, f.eos_diagnostics, f._water_l.copy(), getattr(f, "history", None)
 
     def _restore(self, snapshot):
         f = self.flow
         f._water_l = snapshot[2].copy()
         f._apply_phase(snapshot[0])
         f.eos_diagnostics = snapshot[1]
+        if hasattr(f, "history"):
+            f.history = snapshot[3]
 
     def elements(self, state):
         return self.ef @ state.fluid + self.eb @ state.biomass + state.retained

@@ -111,10 +111,14 @@ class SparseCompositionalTransport:
                                     (np.concatenate((a, b, a, b)),
                                      np.concatenate((a, b, b, a)))), shape=(self.n, self.n)).tocsr()
 
-    def enable_recursive_pressure(self, coarse_limit=32):
+    def enable_recursive_pressure(self, coarse_limit=32, *, backend="cpu"):
         """Opt into persistent structured aggregation for this flow instance."""
         from .recursive import RecursivePressure
-        self.recursive_pressure = RecursivePressure(self.shape, coarse_limit)
+        if backend == "cpu":
+            self.recursive_pressure = RecursivePressure(self.shape, coarse_limit)
+        else:
+            from .device import DevicePressure
+            self.recursive_pressure = DevicePressure(self.shape, coarse_limit, backend=backend)
         return self.recursive_pressure
 
     def pressure_step(self, pressure_pa, source_m3_h, dt_h, *, rtol=1e-9, maxiter=2000):
@@ -188,9 +192,12 @@ class SparseCompositionalTransport:
         for _ in range(nsteps):
             change = np.zeros_like(inv)
             for phase in range(3):
-                inv_phase = inv*self.frac[phase]
-                conc = np.divide(inv_phase, phase_volume[phase][None, :],
-                                 out=np.zeros_like(inv_phase), where=phase_volume[phase][None, :] > 0)
+                if hasattr(self, "compressed_concentration"):
+                    conc = self.compressed_concentration(inv, phase, phase_volume[phase])
+                else:
+                    inv_phase = inv*self.frac[phase]
+                    conc = np.divide(inv_phase, phase_volume[phase][None, :],
+                                     out=np.zeros_like(inv_phase), where=phase_volume[phase][None, :] > 0)
                 rate = rates[phase]
                 upstream = np.where(rate >= 0, self.left, self.right)
                 transfer = conc[:, upstream] * rate[None, :] * step

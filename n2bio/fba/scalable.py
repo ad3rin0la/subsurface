@@ -12,6 +12,8 @@ COBRApy/SBML remain the metabolic source of truth.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections import OrderedDict
+from hashlib import sha256
 from typing import Mapping, Optional, Sequence
 
 import numpy as np
@@ -126,11 +128,35 @@ class BatchFBAResult:
 
 
 class ScalableCommunityFBA:
-    def __init__(self, template: LPTemplate):
+    def __init__(self, template: LPTemplate, *, cache_size=256):
+        if not isinstance(cache_size, int) or cache_size < 0:
+            raise ValueError("invalid LP cache size")
+        self.cache_size = cache_size
+        self._solutions = OrderedDict()
+        self._signature = None
+        self.cache_hits = self.lp_solves = 0
         self.lp = template
         n = len(template.c)
         if template.eq.shape[1] != n or template.ub.shape[1] != n or template.exchange_rows.shape != (len(template.exchange_names), n) or template.growth_rows.shape[1] != n:
             raise ValueError('LP dimensions are inconsistent')
+
+    def _validate_cache(self):
+        # Include mutable sparse coefficients, bounds, objective and outputs.
+        digest = sha256()
+        for value in vars(self.lp).values():
+            arrays = ((value.indptr,value.indices,value.data)
+                      if hasattr(value,"indptr") else (value,))
+            digest.update(repr(getattr(value,"shape",None)).encode())
+            for a in arrays:
+                if isinstance(a,np.ndarray):
+                    digest.update(repr((a.shape,a.dtype.str)).encode())
+                    digest.update(a.tobytes())
+                else:
+                    digest.update(repr(a).encode())
+        signature = digest.digest()
+        if signature != self._signature:
+            self._solutions.clear()
+            self._signature = signature
 
     @classmethod
     def from_community(cls, community, *, uptake_ceiling_flux=1000.0):
@@ -150,7 +176,7 @@ class ScalableCommunityFBA:
         if conc.ndim != 2 or conc.shape != (len(self.lp.exchange_names), biomass.size):
             raise ValueError('concentrations must be [exchange, cell]')
         if (np.any(conc < 0) or np.any(biomass < 0) or not np.isfinite(conc).all()
-            or not np.isfinite(biomass).all() or dt_h <= 0):
+            or not np.isfinite(biomass).all() or not np.isfinite(dt_h) or dt_h <= 0):
             raise ValueError('concentrations, biomass and dt must be nonnegative and finite')
         ncell = biomass.size
         ne = len(self.lp.exchange_names)
@@ -173,14 +199,29 @@ class ScalableCommunityFBA:
                                'or increase the explicit solve budget')
         inequalities = vstack((self.lp.ub, -self.lp.exchange_rows), format='csr')
         maxeq = maxineq = maxneg = 0.
+        if self.cache_size:
+            self._validate_cache()
+        reverse = reverse.ravel()
         for index, bound_vector in enumerate(unique):
             rhs_ub = np.concatenate((self.lp.rhs_ub, bound_vector))
+            key = bound_vector.tobytes()
+            which = active[reverse == index]
+            if self.cache_size and key in self._solutions:
+                self.cache_hits += 1
+                self._solutions.move_to_end(key)
+                obj, ex, gr, eq, ub, neg = self._solutions[key]
+                result_status[which] = "optimal"
+                objective[which] = obj
+                exchanges[:,which] = ex
+                growth[:,which] = gr
+                maxeq, maxineq, maxneg = max(maxeq,eq), max(maxineq,ub), max(maxneg,neg)
+                continue
+            self.lp_solves += 1
             solved = linprog(-self.lp.c, A_ub=inequalities if inequalities.shape[0] else None,
                              b_ub=rhs_ub if inequalities.shape[0] else None,
                              A_eq=self.lp.eq if self.lp.eq.shape[0] else None,
                              b_eq=self.lp.rhs_eq if self.lp.eq.shape[0] else None,
                              bounds=self.lp.bounds, method='highs')
-            which = active[reverse == index]
             if not solved.success:
                 result_status[which] = 'infeasible'
                 continue
@@ -195,5 +236,11 @@ class ScalableCommunityFBA:
             objective[which] = float(self.lp.c@x)
             exchanges[:, which] = np.asarray(self.lp.exchange_rows@x).reshape(-1, 1)
             growth[:, which] = np.asarray(self.lp.growth_rows@x).reshape(-1, 1)
+            if self.cache_size:
+                j = which[0]
+                self._solutions[key] = (objective[j],exchanges[:,j:j+1].copy(),
+                    growth[:,j:j+1].copy(),residual_eq,residual_ub,negative_inventory)
+                if len(self._solutions) > self.cache_size:
+                    self._solutions.popitem(last=False)
         return BatchFBAResult(result_status, objective, exchanges, growth,
                               len(unique), maxeq, maxineq, maxneg)

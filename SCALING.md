@@ -202,3 +202,23 @@ Run `OPENBLAS_NUM_THREADS=1 python -m examples.recursive_pressure`. Local median
 | 100,000 | 10 | 0.51790 | 0.17097 |
 
 The largest pointwise difference from baseline was 0.017 Pa or less. These are pressure-only tests. Timesteps here characterize matrix conditioning and do not establish coupled timestep accuracy. Fixed geometric blocks accelerate pressure correction only. EOS, transport and biological inventories remain on the fine grid. No adaptive spatial refinement or PERC dependency is introduced.
+
+## Adaptive gas/brine regions, temporal reuse, LP caching and device pressure
+
+Use `from n2bio.scaling.adaptive import AdaptiveGasBrineTransport` with the same arguments as GasBrineTransport. Spatial partitioning recursively merges neighboring blocks according to pressure, water, pore volume and component amounts. Each transport subcycle checks concentration inputs again. All face transfers and inventories remain fine-grid. The pressure grid stays fixed.
+
+* Defaults `spread=0., drift=0., refresh_every=4` share identical inputs. The phase calculation runs on a slower clock for unchanged regions. Age counts completed flow advances including accepted half steps. The coupler restores phase history on rollback. Source callbacks stay on the original schedule.
+* Positive spread or drift allows approximation. These are input thresholds, with no guaranteed production accuracy. Volume mismatch triggers a fresh full calculation for approximate states. Validate against exact mode before use.
+* ScalableCommunityFBA now retains 256 exact successful LP outputs across calls per instance. Pass `cache_size=0` to disable. Coefficient changes invalidate entries. Inspect cache_hits and lp_solves. The unique_lps field still counts distinct environments. Community compilation and species ratios remain caller responsibilities.
+* `flow.enable_recursive_pressure(backend="cupy")` requests optional CUDA pressure operators. Install a compatible CuPy build separately. The hierarchy, sparse products, coarse inverse and CG vectors reside on device during the solve. Host flow transfers matrix and vectors on entry and retrieves pressure on exit. DevicePressure.solve_device returns a device array. NumPy parity tests passed locally. CUDA hardware was unavailable.
+
+Run `OPENBLAS_NUM_THREADS=1 python -m examples.adaptive_regions` for single closed 0.01 h steps excluding initialization. Local isolated numerical imports, exact defaults, distinct pressures in the continuous case. Each adaptive run evaluated N fresh phase states versus 2N baseline.
+
+| Cells | Case | Baseline s | Adaptive s |
+|---:|---|---:|---:|
+| 10,000 | layered | 0.106 | 0.157 |
+| 10,000 | continuous | 0.103 | 0.093 |
+| 100,000 | layered | 1.347 | 1.233 |
+| 100,000 | continuous | 1.342 | 1.211 |
+
+Max absolute component difference was below 1.5e-13 mol. Single-run timings include partition overhead and exclude FBA, GPU and wells. Use repeated measurements on the intended workload before selecting a backend.

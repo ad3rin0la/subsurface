@@ -230,3 +230,23 @@ Max absolute component difference was below 1.5e-13 mol. Single-run timings incl
 * Pass `cluster_width` (uptake flux units) and `objective_atol` (absolute objective units, default zero) to ScalableCommunityFBA.solve_cells. For a fixed LP, componentwise tight and loose uptake bounds enclose member feasible sets. Reuse the feasible tight solution only when both endpoints solve and the objective gap is within tolerance. Otherwise solve individual environments subject to max_unique. Positive gaps yield approximate status. Inspect clustered_cells and max_objective_gap. Objective bounds do not bound alternative flux distributions. Leave clustering disabled for flux-sensitive runs unless independently validated.
 * A toy test with 100,000 distinct uptake limits above the same saturating bound uses two endpoint LPs and preserves the optimum. This does not measure genome-scale performance.
 * The gas/brine backend skips partitioning on an exact whole-state hit and directly computes fine-grid concentrations on exact grids up to 16,384 cells. Run `OPENBLAS_NUM_THREADS=1 python -m examples.adaptive_regions` for six alternating-order comparisons per case. Median local isolated-import step times on 10,000 layered cells were 0.212 s baseline and 0.168 s adaptive. The continuous case took 0.234 s and 0.193 s respectively. Setup is excluded. Timings vary with hardware.
+
+## Fully implicit reactive oil/gas/brine transport
+
+Call `simulate_compositional_reservoir_3d(..., backend="implicit_reactive", reaction_rates=source, implicit_tolerance=1e-9)`. The legacy default and split modes are unchanged. The new mode supports grids above 64 cells and requires full snapshots. Component and water wells use signed fixed rates. Volumetric well controls are unsupported.
+
+The pure callback receives end time (h), inventories (mol), pressure (Pa), water (L), and phase moles (component × water/oil/gas × flattened cell). Return signed mol/h with inventory shape. Supply balanced chemistry and avoid side effects because trial rates are reevaluated. Only accepted steps contribute to reaction and gross internal face totals. Gross face transfer can count the same material multiple times and is distinct from well recovery.
+
+A matrix-free pressure correction uses gas and rock storage, phase mobilities and approximate partial volumes. Nonlinear iterations reflash the native EOS and evaluate backward Euler balances, reaction, capillary flux and pressure-dependent pore volume together. Acceptance checks every scaled equation. Failed trials halve the step. Positive gas or rock storage is needed for pressure correction. Highly stiff kinetics or phase transitions can prevent convergence. Exact repeated states share flashes. Many distinct oil flashes remain expensive.
+
+### Thirty-day timestep refinement
+
+Run `OPENBLAS_NUM_THREADS=1 python -m examples.implicit_reactive`. The manufactured 6×6×2 case uses two mirrored slabs, balanced water injection/withdrawal, methane and oil-phase xylene isomer transfer. This tests a synthetic rate law and uncalibrated rock properties. No genome-scale FBA or field data enter the case.
+
+| Step h | Steps | Converted mol | Final pressure span Pa | Peak relative closure | Max component error mol |
+|---:|---:|---:|---:|---:|---:|
+| 120 | 6 | 1.949592 | 85.25 | 2.62e-11 | 1.51e-14 |
+| 60 | 12 | 1.955088 | 75.90 | 1.28e-10 | 8.51e-12 |
+| 30 | 24 | 1.957852 | 71.02 | 9.73e-10 | 2.77e-11 |
+
+All three runs completed without rejection. The finest run moved 0.01581 L water, 1.368e-6 L oil and 0.01006 L gas across internal faces. Conversion changed by 0.14% between the last two runs. The pressure span changed by 4.89 Pa (6.9% of the finest span), so pressure differences need further refinement. Residual convergence alone does not bound temporal accuracy. This case does not demonstrate field-scale throughput.

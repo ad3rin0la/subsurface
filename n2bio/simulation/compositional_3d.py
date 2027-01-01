@@ -107,6 +107,8 @@ def simulate_compositional_reservoir_3d(
     volume_well_rates_m3_h: Optional[np.ndarray] = None,
     eos_max_relative_volume_error: float = 0.05,
     snapshot_mode: str = "full",
+    reaction_rates=None,
+    implicit_tolerance: float = 1e-9,
 ) -> Dict[str, object]:
     """Advance a compositional reservoir with fully implicit component balances.
 
@@ -119,11 +121,27 @@ def simulate_compositional_reservoir_3d(
 
     The current well interface supplies explicit component and water rates
     (positive for injection, negative for production); all external faces are
-    closed. The biological model may provide reaction rates through component
-    source terms in a subsequent coupling step.
+    closed. With backend="implicit_reactive", reaction_rates is a pure
+    callable (end_time_h, moles, pressure_Pa, water_L, phase_moles) returning
+    signed mol/h shaped (components, flattened cells). Phase moles have axes
+    (component, water/oil/gas, cell). Each nonlinear iterate reevaluates
+    the source. The caller is responsible for chemical stoichiometry.
+    This backend uses a pressure correction and checks the original coupled
+    equations at convergence. No full component Jacobian is constructed.
     """
-    if backend not in ("fully_implicit", "eos_split"):
-        raise ValueError("backend must be 'fully_implicit' or 'eos_split'")
+    reactive = backend == "implicit_reactive"
+    if backend not in ("fully_implicit", "eos_split", "implicit_reactive"):
+        raise ValueError("invalid compositional backend")
+    if reaction_rates is not None and not reactive:
+        raise ValueError("reaction_rates requires implicit_reactive")
+    if reactive:
+        from ..scaling.implicit import solve, pressure_update
+        if volume_well_rates_m3_h is not None or snapshot_mode != "full":
+            raise ValueError("implicit_reactive requires component/water rates and full snapshots")
+        if not np.isfinite(implicit_tolerance) or not 0 < implicit_tolerance < 1:
+            raise ValueError("invalid implicit tolerance")
+        if not isinstance(max_nonlinear_evaluations,int):
+            raise ValueError("integer iteration budget required")
     if backend == "eos_split":
         # The large-grid backend executes the SAME native PR/Henry flash but
         # operator-splits it from pressure and conservative transport. Explicit
@@ -259,9 +277,10 @@ def simulate_compositional_reservoir_3d(
         raise ValueError("A 3D reservoir requires nx, ny, nz >= 2.")
     n_cells = nx * ny * nz
     n_components = len(COMPOSITIONAL_COMPONENT_NAMES)
-    if n_cells > 64:
+    if n_cells > 64 and not reactive:
         raise ValueError(
-            "The fully implicit EOS solver is limited to 64 cells; "
+            "The legacy fully implicit EOS solver is limited to 64 cells; "
+            "select backend='implicit_reactive' for coupled pressure correction or "
             "select backend=\'eos_split\' for native re-equilibrated large-grid "
             "transport (not a fully implicit equivalent)."
         )
@@ -363,7 +382,16 @@ def simulate_compositional_reservoir_3d(
         np.max(np.abs(component_rates), axis=1) * dt_h,
     )
     component_scale = np.maximum(component_scale, 1.0e-12)
-    jacobian_pattern = _jacobian_pattern(shape, n_primary)
+    jacobian_pattern = None if reactive else _jacobian_pattern(shape, n_primary)
+    reaction_total = np.zeros(n_components)
+    peak_closure = peak_residual = 0.
+    accepted_steps = 0
+    gross_phase_l = np.zeros(3)
+    gross_component_mol = np.zeros(n_components)
+    if reactive:
+        # A newly produced component may start at zero.
+        component_scale = np.maximum(component_scale,
+                                     initial_components.sum(axis=0).max()*1e-4)
 
     def flash_all(
         trial_pressure: np.ndarray,
@@ -376,6 +404,15 @@ def simulate_compositional_reservoir_3d(
         )
         if np.any(effective_pore_volume <= 0.0):
             raise ValueError("Pressure trial produced non-positive pore volume.")
+        if reactive:
+            # No rounding. Every distinct trial state receives a native flash.
+            states = np.column_stack((trial_pressure,trial_water,effective_pore_volume,
+                                      trial_components.T))
+            unique,ids = np.unique(states,axis=0,return_inverse=True)
+            flashes,sat = _phase_state(unique[:,3:].T,unique[:,0],unique[:,1],
+                                       unique[:,2],temperature_k,salinity_mol_l)
+            ids = ids.ravel()
+            return ([flashes[i] for i in ids],sat[:,ids]),effective_pore_volume
         return _phase_state(
             trial_components,
             trial_pressure,
@@ -425,6 +462,9 @@ def simulate_compositional_reservoir_3d(
         )
         total_component_outflow = np.zeros_like(trial_components)
         water_outflow_l_h = np.zeros(n_cells)
+        faces = []
+        phase_l_h = np.zeros(3)
+        crossing_mol_h = np.zeros(n_components)
         for left, right, axis in edges:
             left_mob = mobilities[:, left]
             right_mob = mobilities[:, right]
@@ -447,10 +487,14 @@ def simulate_compositional_reservoir_3d(
                 * face_mob
                 * 3600.0
             )
+            if reactive:
+                faces.append((left,right,1000.*trans.sum(axis=0)))
             potentials = trial_pressure[None, :] + capillary
             phase_rates = -trans * (
                 potentials[:, right] - potentials[:, left]
             )
+            if reactive:
+                phase_l_h += 1000.*abs(phase_rates).sum(axis=1)
             for phase in range(3):
                 q = phase_rates[phase]
                 left_volume = np.maximum(phase_volumes_l[phase, left], 1.0e-30)
@@ -459,16 +503,24 @@ def simulate_compositional_reservoir_3d(
                 right_density = phase_moles[:, phase, right] / right_volume[None, :] * 1000.0
                 upwind_density = np.where(q[None, :] >= 0.0, left_density, right_density)
                 component_flux = q[None, :] * upwind_density
+                if reactive:
+                    crossing_mol_h += abs(component_flux).sum(axis=1)
                 total_component_outflow[:, left] += component_flux
                 total_component_outflow[:, right] -= component_flux
                 if phase == 0:
                     water_outflow_l_h[left] += q * 1000.0
                     water_outflow_l_h[right] -= q * 1000.0
 
+        rates = np.zeros_like(trial_components)
+        if reaction_rates is not None:
+            rates = np.asarray(reaction_rates(current_time+step_h, trial_components.copy(),
+                trial_pressure.copy(), trial_water.copy(), phase_moles.copy()),float)
+            if rates.shape != trial_components.shape or not np.isfinite(rates).all():
+                raise ValueError("invalid reaction rates")
         balance = (
             trial_components - previous_components
             + step_h * total_component_outflow
-            - step_h * component_rates
+            - step_h * (component_rates + rates)
         ) / component_scale[:, None]
         water_balance = (
             trial_water - previous_water
@@ -483,9 +535,43 @@ def simulate_compositional_reservoir_3d(
             + trial_water
             - np.asarray([flash.aqueous_volume_l for flash in flashes])
         ) / effective_pore_volume
-        return np.column_stack(
-            (balance.T, water_balance, volume_balance)
-        ).ravel()
+        residual = np.column_stack((balance.T,water_balance,volume_balance)).ravel()
+        if not reactive:
+            return residual
+
+        def correction():
+            # Approximate partial volumes only in the preconditioner. Acceptance
+            # always checks the native, unnormalized EOS volume and all balances.
+            dm = -balance*component_scale[:,None]
+            dw = -water_balance*pore_volume_l
+            totals = phase_moles.sum(axis=0)
+            molar = np.divide(phase_volumes_l,totals,out=np.zeros_like(totals),
+                              where=totals>0)
+            molar[0] = 0.
+            weights = np.divide(phase_moles,trial_components[:,None,:],
+                out=np.zeros_like(phase_moles),where=trial_components[:,None,:]>0)
+            dv = (dm*(weights*molar).sum(axis=1)).sum(axis=0)
+            storage = (pore_volume_l*rock_compressibility_pa_inv
+                       +phase_volumes_l[2]/trial_pressure)
+            dp = pressure_update(trial_pressure,volume_error+dw+dv,storage,faces,step_h)
+            # Apply the pressure increment to the same phase face fluxes.
+            for left,right,conductance in faces:
+                ml,mr = mobilities[:,left],mobilities[:,right]
+                mob = np.divide(2*ml*mr,ml+mr,out=np.zeros_like(ml),where=ml+mr>0)
+                share = np.divide(mob,mob.sum(axis=0),out=np.zeros_like(mob),
+                                  where=mob.sum(axis=0)>0)
+                change = share*conductance*(dp[left]-dp[right])*step_h
+                dw[left] -= change[0]
+                dw[right] += change[0]
+                for k in range(3):
+                    donor = np.where(potentials[k,left]>=potentials[k,right],left,right)
+                    moved = change[k]*phase_moles[:,k,donor]/np.maximum(
+                        phase_volumes_l[k,donor],1e-30)
+                    dm[:,left] -= moved
+                    dm[:,right] += moved
+            return np.column_stack((dp/pressure_reference_pa,
+                (dm/component_scale[:,None]).T,dw/pore_volume_l)).ravel()
+        return residual, correction, (rates, phase_l_h, crossing_mol_h)
 
     snapshot_times = np.linspace(0.0, duration_h, n_snapshots)
     snapshots = []
@@ -514,6 +600,8 @@ def simulate_compositional_reservoir_3d(
     for target_time in snapshot_times[1:]:
         while current_time < target_time - 1.0e-12:
             proposed_step_h = min(dt_h, target_time - current_time)
+            if current_time+proposed_step_h <= current_time:
+                raise RuntimeError("timestep below time resolution")
             scaled = np.vstack((
                 pressure_pa[None, :] / pressure_reference_pa,
                 component_moles / component_scale[:, None],
@@ -542,6 +630,19 @@ def simulate_compositional_reservoir_3d(
             last_failure = ""
             for retry in range(max_timestep_retries + 1):
                 try:
+                    if reactive:
+                        def evaluate(x):
+                            return residual_for_step(x,component_moles,water_volume_l,step_h)
+                        x,it,norm,ledger = solve(scaled,evaluate,lower,upper,
+                            max_nonlinear_evaluations,implicit_tolerance)
+                        updated = x.reshape(n_cells,n_primary).T
+                        total_nonlinear_evaluations += it
+                        peak_residual = max(peak_residual,norm)
+                        accepted_rates, phase_l_h, crossing_mol_h = ledger
+                        reaction_total += step_h*accepted_rates.sum(axis=1)
+                        gross_phase_l += step_h*phase_l_h
+                        gross_component_mol += step_h*crossing_mol_h
+                        break
                     initial_residual = residual_for_step(
                         scaled,
                         component_moles,
@@ -605,6 +706,11 @@ def simulate_compositional_reservoir_3d(
                 max_balance_error,
                 max(f.component_balance_error_mol for f in flashes),
             )
+            accepted_steps += 1
+            peak_closure = max(peak_closure,float(np.max(np.abs([
+                f.volume_closure_error_l for f in flashes])/effective_pore_volume)))
+            if current_time+step_h <= current_time:
+                raise RuntimeError("retry below time resolution")
             current_time += step_h
 
         final_flashes = flash_all(
@@ -634,6 +740,17 @@ def simulate_compositional_reservoir_3d(
         "component_names": list(COMPOSITIONAL_COMPONENT_NAMES),
         "snapshots": snapshots,
         "metrics": {
+            "accepted_steps": accepted_steps,
+            "peak_relative_volume_closure": peak_closure,
+            "net_reaction_moles": reaction_total.tolist(),
+            "gross_face_volume_l_water_oil_gas": gross_phase_l.tolist() if reactive else None,
+            "gross_face_component_mol": gross_component_mol.tolist() if reactive else None,
+            "max_abs_component_balance_mol": float(np.max(abs(final_total-
+                initial_components.sum(axis=1)-duration_h*component_rates.sum(axis=1)
+                -reaction_total))),
+            "water_balance_l": float(water_volume_l.sum()-initial_water_volume_l.sum()
+                                     -duration_h*water_rates.sum()),
+            "peak_accepted_scaled_residual": peak_residual if reactive else None,
             "initial_component_moles": np.sum(initial_components, axis=1).tolist(),
             "final_component_moles": final_total.tolist(),
             "net_component_well_moles": (

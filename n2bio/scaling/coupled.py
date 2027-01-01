@@ -33,7 +33,11 @@ class AdaptiveEOSCoupler:
     Biomass and retained inventories are immobile in this driver.
     """
     def __init__(self, flow, element_fluid, element_biomass, source, *,
-                 rtol=1e-3, atol=1e-9, balance_tol=1e-9, min_dt_h=1e-8):
+                 rtol=1e-3, atol=1e-9, balance_tol=1e-9, min_dt_h=1e-8,
+                 biology_dt_h=None):
+        if biology_dt_h is not None and (not np.isfinite(biology_dt_h) or biology_dt_h <= 0):
+            raise ValueError("biology_dt_h must be positive and finite")
+        self.biology_dt_h = biology_dt_h
         self.flow = flow
         self.ef = np.asarray(element_fluid, float)
         self.eb = np.asarray(element_biomass, float)
@@ -74,7 +78,7 @@ class AdaptiveEOSCoupler:
     def elements(self, state):
         return self.ef @ state.fluid + self.eb @ state.biomass + state.retained
 
-    def _trial(self, state, dt):
+    def _source_step(self, state, dt):
         f = self.flow
         # The source sees fresh phase partitions from the current state.
         phase, _ = f._equilibrate(state.fluid, state.pressure)
@@ -98,7 +102,20 @@ class AdaptiveEOSCoupler:
         a, b, c = (x+d for x,d in zip(old, (df,db,dr)))
         if any(np.any(x < 0) or not np.isfinite(x).all() for x in (a,b,c)):
             raise RuntimeError("source exhausts an inventory; reduce timestep")
-        fluid, pressure, produced, report = f.advance(a, state.pressure, dt)
+        return CoupledState(a, state.pressure, b, c)
+
+    def _trial(self, state, dt):
+        count = 1
+        if self.biology_dt_h is not None:
+            count = int(np.ceil(dt/self.biology_dt_h))
+            if count > 10000:
+                raise RuntimeError("excessive biological subcycling")
+        current = state
+        for _ in range(count):
+            current = self._source_step(current, dt/count)
+        b, c = current.biomass, current.retained
+        fluid, pressure, produced, report = self.flow.advance(current.fluid, state.pressure, dt)
+        report["biology_steps"] = count
         result = CoupledState(fluid, pressure, b, c)
         before = self.elements(state).sum(axis=1)
         after = self.elements(result).sum(axis=1) + self.ef @ produced
@@ -118,7 +135,7 @@ class AdaptiveEOSCoupler:
             raise ValueError("positive finite duration and timestep required")
         initial = self._snapshot()
         t, dt = 0., min(dt_h, duration_h)
-        accepted = rejected = flashes = 0
+        accepted = rejected = flashes = biology_steps = 0
         max_balance = max_error = max_volume = 0.
         produced = np.zeros(self.ef.shape[1])
         try:
@@ -151,6 +168,7 @@ class AdaptiveEOSCoupler:
                 produced += p1+p2
                 t += dt
                 accepted += 1
+                biology_steps += r1["biology_steps"] + r2["biology_steps"]
                 flashes += sum(r["eos_unique_flashes"] for r in (rc,r1,r2))
                 max_balance = max(max_balance, e1,e2,ec)
                 max_volume = max(max_volume, *(r["eos_max_relative_volume_error"]
@@ -160,7 +178,7 @@ class AdaptiveEOSCoupler:
         except Exception:
             self._restore(initial)
             raise
-        return state, produced, dict(accepted_steps=accepted,
+        return state, produced, dict(accepted_steps=accepted, biology_steps=biology_steps,
             rejected_steps=rejected, accepted_trial_transport_flashes=flashes,
             max_relative_element_balance=max_balance,
             max_scaled_step_error=max_error, max_relative_volume_error=max_volume)

@@ -4,7 +4,7 @@ Compile *all* optlang linear constraints, including community abundance and
 custom maintenance constraints, to one SciPy/HiGHS sparse LP. Reservoir cells
 share the same stoichiometric/operator structure; only extracellular uptake
 RHS differs. Exact duplicate RHS vectors are solved once, with full residual
-certificates on every unique LP. No approximate clustering is done.
+certificates on every unique LP. Optional uptake bins require a feasible lower solution and an objective gap check.
 
 This is an alternative batch optimization backend for ``CommunityModel``;
 COBRApy/SBML remain the metabolic source of truth.
@@ -125,6 +125,8 @@ class BatchFBAResult:
     max_equality_residual: float
     max_inequality_violation: float
     max_negative_inventory: float
+    clustered_cells: int = 0
+    max_objective_gap: float = 0.
 
 
 class ScalableCommunityFBA:
@@ -162,7 +164,8 @@ class ScalableCommunityFBA:
     def from_community(cls, community, *, uptake_ceiling_flux=1000.0):
         return cls(compile_community_lp(community, uptake_ceiling_flux=uptake_ceiling_flux))
 
-    def solve_cells(self, concentrations_mol_l, biomass_gdw_l, dt_h, *, max_unique=10000):
+    def solve_cells(self, concentrations_mol_l, biomass_gdw_l, dt_h, *, max_unique=10000,
+                    cluster_width=None, objective_atol=0.):
         """Run FBA for many reservoir cells without allocating per-cell LP models.
 
         ``concentrations_mol_l``: [n_exchanges, n_cells], order given by
@@ -170,6 +173,8 @@ class ScalableCommunityFBA:
         biomass cell returns zero exchange and growth, without invoking LP.
         Species biomass ratios remain those used to compile the community;
         rebuild the template when community abundance constraints change.
+        Optional cluster_width bins uptake limits in flux units. objective_atol
+        bounds the absolute objective loss, not individual flux deviations.
         """
         conc = np.asarray(concentrations_mol_l, float)
         biomass = np.asarray(biomass_gdw_l, float).ravel()
@@ -181,17 +186,76 @@ class ScalableCommunityFBA:
         ncell = biomass.size
         ne = len(self.lp.exchange_names)
         ng = len(self.lp.growth_names)
-        result_status = np.full(ncell, 'inactive', dtype='<U16')
-        objective = np.zeros(ncell)
-        exchanges = np.zeros((ne, ncell))
-        growth = np.zeros((ng, ncell))
         active = np.flatnonzero(biomass > 0)
         if not len(active):
-            return BatchFBAResult(result_status, objective, exchanges, growth, 0, 0., 0., 0.)
+            return BatchFBAResult(np.full(ncell,"inactive",dtype="<U16"),
+                np.zeros(ncell),np.zeros((ne,ncell)),np.zeros((ng,ncell)),
+                0,0.,0.,0.)
         # -v_EX <= available * 1000 / (dt * gDW/L), for net-export positive.
         limits = (conc[:, active] * (1000.0/dt_h) / biomass[None, active]).T
         if not np.isfinite(limits).all():
             raise ValueError('invalid uptake limits (overflow)')
+        if cluster_width is not None and ne:
+            if (not np.isfinite(cluster_width) or cluster_width <= 0 or
+                    not np.isfinite(objective_atol) or objective_atol < 0):
+                raise ValueError("invalid clustering parameters")
+            return self._cluster(limits, active, ncell, cluster_width,
+                                 objective_atol, max_unique)
+        return self._solve_limits(limits, active, ncell, max_unique)
+
+    def _cluster(self, limits, active, ncell, width, atol, budget):
+        # Only the RHS varies. The tight feasible set is a subset of each
+        # member's set, which in turn is a subset of the loose feasible set.
+        bins = np.floor(limits/width)
+        if not np.isfinite(bins).all():
+            raise ValueError("cluster width too small")
+        keys, group = np.unique(bins, axis=0, return_inverse=True)
+        group = group.ravel()
+        k = len(keys)
+        low = np.full((k,limits.shape[1]),np.inf)
+        high = np.zeros_like(low)
+        np.minimum.at(low,group,limits)
+        np.maximum.at(high,group,limits)
+        endpoints = np.vstack((low,high))
+        bound = self._solve_limits(endpoints,np.arange(2*k),2*k,budget)
+        gap = bound.objectives[k:]-bound.objectives[:k]
+        ok = ((bound.status[:k]=="optimal") & (bound.status[k:]=="optimal")
+              & (gap >= 0) & (gap <= atol)
+              & np.all(low+bound.exchange_fluxes[:,:k].T >= 0,axis=1))
+        if max(bound.max_equality_residual,bound.max_inequality_violation)>1e-8:
+            ok[:] = False
+        share = ok[group]
+        fallback = limits[~share]
+        all_rhs = np.vstack((endpoints,fallback))
+        count = len(np.unique(all_rhs,axis=0))
+        if count > budget:
+            raise RuntimeError("cluster fallback exceeds max_unique")
+        if fallback.size:
+            result = self._solve_limits(fallback,active[~share],ncell,budget)
+        else:
+            result = BatchFBAResult(np.full(ncell,"inactive",dtype="<U16"),
+                np.zeros(ncell),np.zeros((limits.shape[1],ncell)),
+                np.zeros((len(self.lp.growth_names),ncell)),0,0.,0.,0.)
+        sel = active[share]
+        idx = group[share]
+        result.status[sel] = np.where(gap[idx]>0,"approximate","optimal")
+        result.objectives[sel] = bound.objectives[idx]
+        result.exchange_fluxes[:,sel] = bound.exchange_fluxes[:,idx]
+        result.growth_fluxes[:,sel] = bound.growth_fluxes[:,idx]
+        return BatchFBAResult(result.status,result.objectives,result.exchange_fluxes,
+            result.growth_fluxes,count,
+            max(result.max_equality_residual,bound.max_equality_residual),
+            max(result.max_inequality_violation,bound.max_inequality_violation),
+            max(result.max_negative_inventory,bound.max_negative_inventory),
+            int(np.sum(share & (np.bincount(group)[group]>1))),
+            float(np.max(gap[idx],initial=0.)))
+
+    def _solve_limits(self, limits, active, ncell, max_unique):
+        ne, ng = len(self.lp.exchange_names), len(self.lp.growth_names)
+        result_status = np.full(ncell, 'inactive', dtype='<U16')
+        objective = np.zeros(ncell)
+        exchanges = np.zeros((ne,ncell))
+        growth = np.zeros((ng,ncell))
         unique, reverse = np.unique(limits, axis=0, return_inverse=True)
         if len(unique) > max_unique:
             raise RuntimeError(f'{len(unique)} unique FBA environments exceed max_unique={max_unique}; '
@@ -202,10 +266,12 @@ class ScalableCommunityFBA:
         if self.cache_size:
             self._validate_cache()
         reverse = reverse.ravel()
+        ordered = active[np.argsort(reverse,kind="stable")]
+        offsets = np.r_[0,np.cumsum(np.bincount(reverse))]
         for index, bound_vector in enumerate(unique):
             rhs_ub = np.concatenate((self.lp.rhs_ub, bound_vector))
             key = bound_vector.tobytes()
-            which = active[reverse == index]
+            which = ordered[offsets[index]:offsets[index+1]]
             if self.cache_size and key in self._solutions:
                 self.cache_hits += 1
                 self._solutions.move_to_end(key)

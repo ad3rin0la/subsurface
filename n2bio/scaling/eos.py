@@ -66,8 +66,12 @@ class ReflashingCompositionalTransport(SparseCompositionalTransport):
             raise ValueError("Invalid EOS pressure or molecular inventories")
         # The exact cache never rounds composition, pressure or water volume.
         states = np.column_stack((pressure, self._water_l, self._pore_l, mol.T))
+        return self._flash_states(states)
+
+    def _flash_states(self, states):
         unique, inverse = np.unique(states, axis=0, return_inverse=True)
-        ncomp = mol.shape[0]
+        inverse = inverse.ravel()
+        ncomp = states.shape[1]-3
         fractions = np.empty((3, ncomp, len(unique)))
         saturations = np.empty((3, len(unique)))
         max_v, max_n = 0., 0.

@@ -2,7 +2,7 @@
 import numpy as np
 from .gas_brine import GasBrineTransport, gas_brine_flash, NAMES
 from ..components import COMPONENTS
-from .eos import EOSDiagnostics
+from .eos import EOSDiagnostics, ReflashingCompositionalTransport
 from .compositional import PhaseState
 
 
@@ -66,6 +66,21 @@ class AdaptiveGasBrineTransport(GasBrineTransport):
                     5.373*(1+c.omega)*(1-c.Tc/self._temperature_k))):
                 raise ValueError("outside gas-only envelope")
         fields = np.vstack((p,self._water_l,self._pore_l,m))
+        # Skip partitioning unchanged fields on the common pre-transport call.
+        if self.history is not None and not self.spread and not self.drift:
+            prev, coef, ages = self.history
+            if np.array_equal(prev,fields) and ages.max()+1 < self.period:
+                self.pending = (prev,coef,ages+1)
+                self.reused += 1
+                self.transport_regions = n
+                frac = np.zeros((3,3,n))
+                frac[0],frac[2] = coef[:3],1-coef[:3]
+                gas = coef[3]*(m*frac[2]).sum(axis=0)
+                vol = self._water_l+gas
+                sat = np.vstack((self._water_l,np.zeros(n),gas))/vol
+                mismatch = float(np.max(abs(vol-self._pore_l)/self._pore_l))
+                err = float(np.max(abs(m*frac[0]+m*frac[2]-m)))
+                return PhaseState(frac,sat), EOSDiagnostics(0,mismatch,err)
         ids = partition(self._flash_shape,fields,self.spread)
         reps, inv = np.unique(ids,return_inverse=True)
         inv = inv.ravel()
@@ -115,6 +130,10 @@ class AdaptiveGasBrineTransport(GasBrineTransport):
         # separate cells that shared a flash at the start of the step.
         if not np.any(volume):
             return np.zeros_like(inv)
+        if self.n <= 16384 and not self.spread:
+            self.transport_regions = self.n
+            return np.divide(inv*self.frac[phase],volume,out=np.zeros_like(inv),
+                             where=volume>0)
         fields = np.vstack((inv,self.frac[phase],volume))
         ids = partition(self.shape,fields,self.spread)
         reps, inverse = np.unique(ids,return_inverse=True)
@@ -130,4 +149,59 @@ class AdaptiveGasBrineTransport(GasBrineTransport):
         self.history = self.pending
         result[-1].update(fresh_eos_cells=self.evaluations-count,
                           inherited_regions=self.reused-hits)
+        return result
+
+
+class AdaptiveThreePhaseTransport(ReflashingCompositionalTransport):
+    """Exact adaptive phase reuse for the native 16-component oil/gas/brine slate.
+
+    Merge identical siblings, then flash only changed representatives. Fine
+    inventories and phase boundaries are retained. Temperature and salinity
+    are fixed for the lifetime of the solver.
+    """
+    compressed_concentration = AdaptiveGasBrineTransport.compressed_concentration
+    spread = 0.
+
+    def __init__(self,*args,**kwargs):
+        self.history = None
+        super().__init__(*args,**kwargs)
+        self.history = self.pending
+
+    def _equilibrate(self,mol,pressure):
+        n = self._water_l.size
+        m = np.asarray(mol,float).reshape(-1,n)
+        p = np.asarray(pressure,float).reshape(n)
+        if np.any(m<0) or np.any(p<=0):
+            raise ValueError("invalid pressure or inventory")
+        fields = np.vstack((p,self._water_l,self._pore_l,m))
+        ids = partition(self._flash_shape,fields)
+        reps,inv = np.unique(ids,return_inverse=True)
+        inv = inv.ravel()
+        reuse = np.zeros(len(reps),bool)
+        frac = np.empty((3,len(m),len(reps)))
+        sat = np.empty((3,len(reps)))
+        vmax = emax = 0.
+        if self.history is not None:
+            previous,phase,diag = self.history
+            reuse = np.all(fields[:,reps] == previous[:,reps],axis=0)
+            frac[:,:,reuse] = phase.fractions[:,:,reps[reuse]]
+            sat[:,reuse] = phase.saturations[:,reps[reuse]]
+            if reuse.any():
+                vmax,emax = diag.maximum_relative_volume_error,diag.maximum_component_error_mol
+        calls = 0
+        if not reuse.all():
+            fresh,d = self._flash_states(fields[:,reps[~reuse]].T)
+            frac[:,:,~reuse] = fresh.fractions
+            sat[:,~reuse] = fresh.saturations
+            calls = d.unique_flashes
+            vmax = max(vmax,d.maximum_relative_volume_error)
+            emax = max(emax,d.maximum_component_error_mol)
+        result = PhaseState(frac[:,:,inv],sat[:,inv])
+        diag = EOSDiagnostics(calls,vmax,emax)
+        self.pending = fields,result,diag
+        return result,diag
+
+    def advance(self,*args,**kwargs):
+        result = super().advance(*args,**kwargs)
+        self.history = self.pending
         return result

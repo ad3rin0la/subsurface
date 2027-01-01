@@ -109,6 +109,9 @@ def simulate_compositional_reservoir_3d(
     snapshot_mode: str = "full",
     reaction_rates=None,
     implicit_tolerance: float = 1e-9,
+    adaptive_hypervoxels: bool = False,
+    recursive_pressure: bool = False,
+    community_fba=None,
 ) -> Dict[str, object]:
     """Advance a compositional reservoir with fully implicit component balances.
 
@@ -132,6 +135,8 @@ def simulate_compositional_reservoir_3d(
     reactive = backend == "implicit_reactive"
     if backend not in ("fully_implicit", "eos_split", "implicit_reactive"):
         raise ValueError("invalid compositional backend")
+    if not reactive and (adaptive_hypervoxels or recursive_pressure or community_fba is not None):
+        raise ValueError("coupling options require implicit_reactive")
     if reaction_rates is not None and not reactive:
         raise ValueError("reaction_rates requires implicit_reactive")
     if reactive:
@@ -382,6 +387,14 @@ def simulate_compositional_reservoir_3d(
         np.max(np.abs(component_rates), axis=1) * dt_h,
     )
     component_scale = np.maximum(component_scale, 1.0e-12)
+    hierarchy = None
+    community = community_fba.bind(shape) if community_fba is not None else None
+    if recursive_pressure:
+        from ..scaling.recursive import RecursivePressure
+        hierarchy = RecursivePressure(shape)
+    if adaptive_hypervoxels:
+        from ..scaling.adaptive import partition
+    visits = dict(cells=0,regions=0,flashes=0)
     jacobian_pattern = None if reactive else _jacobian_pattern(shape, n_primary)
     reaction_total = np.zeros(n_components)
     peak_closure = peak_residual = 0.
@@ -408,7 +421,15 @@ def simulate_compositional_reservoir_3d(
             # No rounding. Every distinct trial state receives a native flash.
             states = np.column_stack((trial_pressure,trial_water,effective_pore_volume,
                                       trial_components.T))
+            visits["cells"] += len(states)
+            if adaptive_hypervoxels:
+                reps,expand = np.unique(partition(shape,states.T),return_inverse=True)
+                states = states[reps]
+            visits["regions"] += len(states)
             unique,ids = np.unique(states,axis=0,return_inverse=True)
+            visits["flashes"] += len(unique)
+            if adaptive_hypervoxels:
+                ids = ids.ravel()[expand.ravel()]
             flashes,sat = _phase_state(unique[:,3:].T,unique[:,0],unique[:,1],
                                        unique[:,2],temperature_k,salinity_mol_l)
             ids = ids.ravel()
@@ -517,6 +538,11 @@ def simulate_compositional_reservoir_3d(
                 trial_pressure.copy(), trial_water.copy(), phase_moles.copy()),float)
             if rates.shape != trial_components.shape or not np.isfinite(rates).all():
                 raise ValueError("invalid reaction rates")
+        bio_trial = None
+        if community is not None:
+            bio_trial = community.evaluate(phase_moles[:,0],trial_water,step_h,
+                                            adaptive_hypervoxels,implicit_tolerance)
+            rates = rates + bio_trial[0]
         balance = (
             trial_components - previous_components
             + step_h * total_component_outflow
@@ -553,7 +579,7 @@ def simulate_compositional_reservoir_3d(
             dv = (dm*(weights*molar).sum(axis=1)).sum(axis=0)
             storage = (pore_volume_l*rock_compressibility_pa_inv
                        +phase_volumes_l[2]/trial_pressure)
-            dp = pressure_update(trial_pressure,volume_error+dw+dv,storage,faces,step_h)
+            dp = pressure_update(trial_pressure,volume_error+dw+dv,storage,faces,step_h,hierarchy)
             # Apply the pressure increment to the same phase face fluxes.
             for left,right,conductance in faces:
                 ml,mr = mobilities[:,left],mobilities[:,right]
@@ -571,7 +597,7 @@ def simulate_compositional_reservoir_3d(
                     dm[:,right] += moved
             return np.column_stack((dp/pressure_reference_pa,
                 (dm/component_scale[:,None]).T,dw/pore_volume_l)).ravel()
-        return residual, correction, (rates, phase_l_h, crossing_mol_h)
+        return residual, correction, (rates, phase_l_h, crossing_mol_h, bio_trial)
 
     snapshot_times = np.linspace(0.0, duration_h, n_snapshots)
     snapshots = []
@@ -638,7 +664,9 @@ def simulate_compositional_reservoir_3d(
                         updated = x.reshape(n_cells,n_primary).T
                         total_nonlinear_evaluations += it
                         peak_residual = max(peak_residual,norm)
-                        accepted_rates, phase_l_h, crossing_mol_h = ledger
+                        accepted_rates, phase_l_h, crossing_mol_h, bio_trial = ledger
+                        if community is not None:
+                            community.commit(bio_trial,step_h)
                         reaction_total += step_h*accepted_rates.sum(axis=1)
                         gross_phase_l += step_h*phase_l_h
                         gross_component_mol += step_h*crossing_mol_h
@@ -740,6 +768,10 @@ def simulate_compositional_reservoir_3d(
         "component_names": list(COMPOSITIONAL_COMPONENT_NAMES),
         "snapshots": snapshots,
         "metrics": {
+            "community_fba": community.report() if community is not None else None,
+            "eos_work": visits if reactive else None,
+            "recursive_pressure": (dict(levels=hierarchy.sizes, builds=hierarchy.builds,
+                                        solves=hierarchy.solves) if hierarchy else None),
             "accepted_steps": accepted_steps,
             "peak_relative_volume_closure": peak_closure,
             "net_reaction_moles": reaction_total.tolist(),

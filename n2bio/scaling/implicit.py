@@ -3,7 +3,7 @@ import numpy as np
 from scipy.sparse.linalg import LinearOperator, cg
 
 
-def pressure_update(p, volume_defect, storage, faces, dt):
+def pressure_update(p, volume_defect, storage, faces, dt, hierarchy=None):
     """Solve a matrix-free pressure correction. Inputs use litres, Pa and hours."""
     diagonal = storage.copy()
     for left,right,t in faces:
@@ -26,12 +26,28 @@ def pressure_update(p, volume_defect, storage, faces, dt):
     # on the boundary. Switch to Jacobi for high face/storage contrasts.
     scale = storage if np.all(diagonal <= 100*storage) else diagonal
     pre = LinearOperator(shape,matvec=lambda x:x/scale,dtype=float)
+    if hierarchy is not None:
+        from scipy.sparse import coo_matrix, diags
+        left,right,t = (np.concatenate(x) for x in zip(*faces))
+        off = coo_matrix((-dt*t,(left,right)),shape=shape).tocsr()
+        pre = hierarchy.preconditioner((diags(diagonal)+off+off.T).tocsr())
+        hierarchy.solves += 1
     try:
         dp,code = cg(op,volume_defect,M=pre,rtol=1e-9,atol=0.)
     except TypeError:
         dp,code = cg(op,volume_defect,M=pre,tol=1e-9,atol=0.)
     if code or not np.isfinite(dp).all():
         raise RuntimeError("pressure correction failed")
+    if hierarchy is not None:
+        # Roundoff in the V-cycle can break plane symmetry and defeat exact
+        # flash sharing. Accept a plane average only after checking A dp = b.
+        bound = 1e-9*np.linalg.norm(volume_defect)
+        for axis in range(3):
+            field = dp.reshape(hierarchy.shape)
+            candidate = np.broadcast_to(field.mean(axis=axis,keepdims=True),
+                                        field.shape).ravel()
+            if np.linalg.norm(apply(candidate)-volume_defect) <= bound:
+                dp = candidate
     return dp
 
 

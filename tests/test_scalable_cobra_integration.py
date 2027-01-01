@@ -38,3 +38,13 @@ def test_compiled_batch_matches_native_community_cell(tmp_path):
     assert out.objectives[0] == pytest.approx(native.solution.objective_value, rel=1e-7)
     assert out.exchange_fluxes[0, 0] == pytest.approx(native.solution.shared_exchange_fluxes['feed'], rel=1e-7)
     assert out.max_equality_residual < 1e-7
+
+    # Run the compiled community through the actual implicit reservoir driver.
+    from n2bio.scaling.implicit_community import ImplicitCommunity
+    from examples.implicit_community import run
+    config = ImplicitCommunity.from_community(community, {"feed":"N2"}, .0001, uptake_ceiling_flux=1.)
+    result = run(side=2,dt=.05,community=config)
+    metrics = result["metrics"]
+    assert metrics["community_fba"]["net_exchange_mol"]["feed"] < 0
+    assert metrics["community_fba"]["lp_solves"] > 0
+    assert metrics["max_abs_component_balance_mol"] < 1e-7

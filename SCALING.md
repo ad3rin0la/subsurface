@@ -250,3 +250,23 @@ Run `OPENBLAS_NUM_THREADS=1 python -m examples.implicit_reactive`. The manufactu
 | 30 | 24 | 1.957852 | 71.02 | 9.73e-10 | 2.77e-11 |
 
 All three runs completed without rejection. The finest run moved 0.01581 L water, 1.368e-6 L oil and 0.01006 L gas across internal faces. Conversion changed by 0.14% between the last two runs. The pressure span changed by 4.89 Pa (6.9% of the finest span), so pressure differences need further refinement. Residual convergence alone does not bound temporal accuracy. This case does not demonstrate field-scale throughput.
+
+## Integrated implicit community runs
+
+Use the existing public simulator with a fixed-abundance CommunityModel from n2bio.fba.community. Supply total immobile biomass in grams dry weight per cell (scalar or z,y,x grid), plus an explicit map of every environment exchange name to a distinct EOS component. The adapter rejects unmapped exchanges. Only N2, H2 and CO2 currently partition into the aqueous phase. Extra dissolved metabolites require an extended state.
+
+```python
+from n2bio.scaling.implicit_community import ImplicitCommunity
+from n2bio.simulation.compositional_3d import simulate_compositional_reservoir_3d
+
+bio = ImplicitCommunity.from_community(community, exchange_map, biomass_gdw)
+result = simulate_compositional_reservoir_3d(
+    **grid_inputs, backend="implicit_reactive",
+    adaptive_hypervoxels=True, recursive_pressure=True, community_fba=bio)
+```
+
+The nonlinear residual reevaluates aqueous availability and exact community LP solutions at trial pressure, composition and water volume. A local iteration solves backward Euler biomass growth at fixed species ratios. Exchange rates use trial gDW and mmol-to-mol conversion. Additional reaction_rates are additive and must exclude the same exchanges. Only accepted steps update the biomass and community ledger. Infeasible LPs and unconverged growth trigger step reduction. LP and work counters include rejected trials.
+
+Exact spatial blocks refine independently for EOS inputs and LP inputs. Face balances stay on the original mesh. A recursive Galerkin V-cycle preconditions the matrix-free pressure correction. It assembles a sparse pressure matrix only, with no full coupled Jacobian. Planar symmetry recovery requires a fresh linear residual check. Diagnostics appear in metrics.community_fba, metrics.eos_work and metrics.recursive_pressure.
+
+Run `OPENBLAS_NUM_THREADS=1 python -m examples.implicit_community` to compare against unaccelerated implicit FBA. For larger cases call run(side=50,depth=50) and run(side=250,depth=100). These use four x-columns, two 0.25 h timesteps and a manufactured two-growth-row LP. They test coupling and inventory accounting, without genome-scale validation, elemental calibration, evolving species ratios or independent biomass transport.

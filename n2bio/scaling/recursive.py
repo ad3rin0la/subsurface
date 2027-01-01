@@ -63,6 +63,17 @@ class RecursivePressure:
         return LinearOperator(levels[0].shape, matvec=lambda r: cycle(0,r),
                               dtype=float)
 
+    def preconditioner(self, matrix):
+        cached = self._matrix
+        if cached is None or not all(
+                np.array_equal(getattr(matrix, k), getattr(cached, k))
+                for k in ("indptr", "indices", "data")):
+            fresh = matrix.copy()
+            self._pre = self.correct(self.compress(fresh))
+            self._matrix = fresh
+            self.builds += 1
+        return self._pre
+
     def solve(self, matrix, rhs, previous, rtol, maxiter):
         # Inherit only caller-owned pressure, including on adaptive retries.
         residual = rhs-matrix @ previous
@@ -76,15 +87,7 @@ class RecursivePressure:
 
         result = previous.copy()
         if np.linalg.norm(residual) > target:
-            cached = self._matrix
-            if cached is None or not all(
-                    np.array_equal(getattr(matrix, k), getattr(cached, k))
-                    for k in ("indptr", "indices", "data")):
-                fresh = matrix.copy()
-                self._pre = self.correct(self.compress(fresh))
-                self._matrix = fresh
-                self.builds += 1
-            pre = self._pre
+            pre = self.preconditioner(matrix)
             kwargs = dict(M=pre, maxiter=maxiter, callback=count, atol=.5*target)
             try:
                 delta, code = cg(matrix, residual, rtol=0., **kwargs)
